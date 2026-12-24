@@ -21,7 +21,7 @@ LOCAL_FILES = ("serve/dsv41_kind.py", "serve/test_dsv41_1214.py", "strata_contro
 # Imports of the pinned serve/ library. Keep setup, the model catalog, presets and the updater out of the installation.
 CONTROL = frozenset("""
     __init__ acquisition atomic cgroup_memory childenv conversation_cache_size draft_layer drafting engine_component
-    gpu_fit gpu_roles hipblaslt_tuning ling32_family ling32_fit longpath nemochonk_family offline paths private_files
+    gpu_fit gpu_roles hipblaslt_tuning longpath offline paths private_files
     procs reader_room replica_profile speed_switches state_epoch sysinfo targets tls user_args vision_reader vram_fit
 """.split())
 

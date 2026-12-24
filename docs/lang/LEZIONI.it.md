@@ -46,7 +46,7 @@ senza la divisione, quindi conviene confrontare i due casi sulla propria macchin
 ### 3. Dividere per righe intere e verificare a runtime
 
 Con righe intere ogni valore in uscita è calcolato per intero su un solo dispositivo. Il primo controllo a runtime
-ha confrontato bit per bit l'output diviso con un riferimento su 120 proiezioni, 1.843.200 valori FP32 in tutto. Il
+ha confrontato le 120 proiezioni con il calcolo su una sola GPU. I 1.843.200 valori FP32 coincidevano bit per bit. Il
 controllo riguarda solo quelle proiezioni, su questa build e questo hardware.
 
 ### 4. Il routing è calcolato in anticipo

@@ -138,6 +138,16 @@ class Official1214TemplateAndDsml(unittest.TestCase):
 
 
 class Dsv41SamplingKindAndVision(unittest.TestCase):
+    def test_only_the_1214_family_is_installed(self):
+        from strata_control import dsv41_family as fam
+
+        control = ROOT / "strata_control"
+        self.assertEqual(sorted(p.name for p in control.glob("*_family.py")), ["dsv41_family.py"])
+        self.assertEqual(dsv41_kind.MODEL_IDS, ("deepseek-v4.1-flash-gsq-rco-iq2_xxs",))
+        self.assertEqual(fam.DEFAULT_BUILD, "GSQ-RCO-IQ2_XXS")
+        for name in ("models.py", "feed_models.py", "profiles.py", "presets.py", "recipes.py"):
+            self.assertFalse((control / name).exists(), name)
+
     def test_device_placement_uses_only_the_final_complete_trunk(self):
         report = ("ds4: CUDA0 layers [0, 19]: weights 2.81 GB, experts 11.75 GB\n"
                   "ds4: CUDA1 layers [20, 39] + head: weights 3.05 GB, experts 11.99 GB\n")

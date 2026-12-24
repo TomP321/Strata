@@ -156,3 +156,41 @@
 +                raise ValueError("reasoning_effort: none, off, low, medium, high or max" if supports_max
                                   else "reasoning_effort: none, off, low, medium, high or xhigh" if qwen4 or muse
                                   else "reasoning_effort: none, off, low, medium or high")
+--- a/terminal/serve/nemochonk_kind.py
++++ b/terminal/serve/nemochonk_kind.py
+@@ -35,5 +35,4 @@
+ from pathlib import Path
+ 
+-from strata_control import nemochonk_family
+ 
+ ARCH = "nemochonk"
+@@ -173,4 +172,5 @@
+ def _is_ncx_model(model: str) -> bool:
+     """True when `model` runs on the unified `ncx` pack runtime (`.strata` packs or GSQ-RCO `.gguf` builds); False for legacy community GGUF / safetensors."""
++    from strata_control import nemochonk_family
+     return model.lower().endswith(".strata") or nemochonk_family.is_gsqrco_path(model)
+ 
+@@ -271,4 +271,5 @@
+     """The GPU picture reader's room for a start WITHOUT the drafter (nemochonk_fit.plan vision_hold): when the plan keeps 40 % of the experts in VRAM the engine turns its speculative decoding on
+     and allocates its state history after READY, and with the pool filling the card the picture reader then failed to allocate (live 0.2.35 engine, RTX 5090, 12-19).  0 when the card cannot be read."""
++    from strata_control import nemochonk_family
+     try:
+         from strata_control import nemochonk_fit
+@@ -364,4 +365,5 @@
+ def person_ram_reserve_gib(cfg: dict, environ=None) -> float | None:
+     """The person's own RAM reserve (STRATA_RAM_KEEP_GIB in the run config's env, then the environment), None when they set none."""
++    from strata_control import nemochonk_family
+     own = (cfg.get("env") or {}).get(nemochonk_family.RAM_KEEP_ENV, (environ if environ is not None else os.environ).get(nemochonk_family.RAM_KEEP_ENV))
+     try:
+@@ -379,4 +381,5 @@
+     A `--ram-gib` / `--vram-gib` the person wrote by hand stays as it is; the launcher's own is replaced.  A community GGUF (the PR engine) and the Mac engine are untouched here: the PR engine's
+     `--vram-reserve-gb` is the person's number in GiB, nothing else."""
++    from strata_control import nemochonk_family
+     model = next((str(args[i + 1]) for i, a in enumerate(args[:-1]) if a == "--model"), "")
+     reserve_mib = person_vram_reserve_mib(cfg, mine)
+@@ -475,4 +478,5 @@
+     """One line for a start (the app's Load, a plain `serve`) of a pack installed by 0.2.35, before drafting was a default (0.2.35.1, nemochonk_family.default_dmtp5): the card would draft but
+     no DMTP5 shard is named, so it starts plain and says so.  "" when it drafts, was turned off (the app's mtp false), on a Mac, a community GGUF, or when the card cannot be read."""
++    from strata_control import nemochonk_family
+     try:
+         backend = str(cfg.get("backend") or "cuda").lower()
