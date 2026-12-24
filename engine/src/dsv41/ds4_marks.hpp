@@ -6,7 +6,7 @@
 // the end of a start that other conversations share (a system prompt and its tools).  The read stops at each to keep
 // it, so a prompt that differs from the conversation after one of them - its last message edited, a new question
 // after the same document, a history rendered again - goes back there instead of further.  Pure logic, no GPU
-// (tests/ds4_marks_test.cpp).
+// (tests/dsv41/ds4_marks_test.cpp).
 #pragma once
 
 #include <algorithm>
@@ -33,6 +33,16 @@ struct MarkAt {
     int64_t pos = 0;
     bool shared = false;
 };
+
+// STOP can go back to the start of this read. Checkpoint 1 holds it until the last token of the prompt
+// replaces it. On a text turn with no other points planned, keep the same state as a mark instead. Then
+// a client that sends an edited tool result after STOP can still use the conversation before that turn.
+template <class Model>
+inline void save_prompt_start(Model& m, int64_t from, int64_t total, const std::vector<MarkAt>& cuts, bool automatic) {
+    if (from <= 0 || from >= total) return;
+    if (automatic && cuts.empty()) m.mark(false);
+    else m.checkpoint(1);
+}
 
 // The restore points the read of a prompt's tokens [from, total) keeps, in order, from the positions a request asks
 // for (`asked`, and `shared`: -1 none): those the read starts at or goes past - from `from` (the state there, kept
@@ -82,7 +92,7 @@ inline std::vector<MarkAt> mark_plan(const std::vector<int64_t>& asked, int64_t 
 // split's stages: a run's fixed cost - the experts streamed again, the stages one after another - hid behind both, and
 // a 4-GPU split kept a point that cost 4-9x, #668.)  Until two reads have measured it the point is kept, and one tail
 // point in `probe` is kept while it is left out, to measure again (the cost moves with the experts the PC holds in
-// VRAM).  Pure logic (tests/ds4_marks_test.cpp).
+// VRAM).  Pure logic (tests/dsv41/ds4_marks_test.cpp).
 struct TailCost {
     int n = 0;              // the reads measured
     double ratio = 0.0;     // their tail run's time a token over the rest of the read's, a running mean (the last two

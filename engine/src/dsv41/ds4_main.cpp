@@ -1279,15 +1279,14 @@ int serve(strata::ds4::Model& m, const std::string& eos_list, bool spec, float c
         int64_t& tail_at = P.tail_at;
         tail_at = -1;
         P.ms_main = P.ms_tail = 0.0;
+        static const int user_boundary = (int) env_num("DS4_LOCAL_CONTEXT_MARK", 0);
+        const bool auto_marks = user_boundary > 0 && tag.empty() && pics.empty() && !geni && r.marks.empty() &&
+                                r.pin == 0 && r.shared < 0 && r.tail < 0 && m.marks_cap() > 0 &&
+                                m.prompt_chunk() >= 1024 && std::getenv("DS4_LAST_WINDOW") == nullptr;
         if (m.marks_cap() > 0) {
             std::vector<int64_t> asked = r.marks;
-            // Single conversational session. Only mark points the unmodified
-            // prefill can keep inside one feed. Never split the work to add a mark.
-            // Retain all explicit choices from the client and exclude image spans.
-            static const int user_boundary = (int) env_num("DS4_LOCAL_CONTEXT_MARK", 0);
-            if (user_boundary > 0 && tag.empty() && pics.empty() && !geni && asked.empty() &&
-                r.pin==0 && r.shared<0 && r.tail<0 && total >= from+1024 && m.prompt_chunk()>=1024 &&
-                std::getenv("DS4_LAST_WINDOW")==nullptr && total-from <= (size_t)m.feed_unit()) {
+            // Keep the text checkpoints inside the existing feed. Never split the work to add one.
+            if (auto_marks && total - from >= 1024 && total - from <= (size_t) m.feed_unit()) {
                 std::vector<int64_t> rel;
                 size_t sys = 0;
                 // The native reuse path also checks the entire token prefix and
@@ -1333,11 +1332,9 @@ int serve(strata::ds4::Model& m, const std::string& eos_list, bool spec, float c
                 cuts = strata::ds4::mark_plan(asked, shared, (int64_t) from, (int64_t) total, m.marks_cap(), 16, spans);
             }
         }
-        // a STOP while the prompt is read ends it there (the engine's run of chunks at a layer or chunk, windows between
-        // feeds, --parallel's between pieces) and goes back to the state before this prompt - kept here first, in
-        // checkpoint 1, which the prompt's own end overwrites as before - so the next request still shares the
-        // conversation up to it
-        if (from > 0 && from < total) m.checkpoint(1);
+        strata::ds4::save_prompt_start(m, from, total, cuts, auto_marks && held.empty() && slot_max == 0 && reuse);
+        if (user_boundary > 0 && tag.empty() && from < n_state)
+            std::fprintf(stderr, "ds4: prefix state=%zu common=%zu restored=%zu prompt=%zu\n", n_state, c, from, total);
         if (!cuts.empty() && cuts[0].pos == (int64_t) from) m.mark(cuts[next_cut++].shared);   // (the state as it is)
         P.from = from;
         P.done = from;

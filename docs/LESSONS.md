@@ -4,8 +4,9 @@ We ran five coding tasks through OpenCode. The server averaged **18.96 tokens/s*
 The biggest change to the wait for an edited prompt came from reusing the part that stayed the same.
 [Italiano](lang/LEZIONI.it.md) · [How the model is set up](DEEPSEEK41.md)
 
-We measured the deployed build on the Threadripper before preparing this repository. We built and checked
-the published code without repeating the generations. The prefix comparison below uses one run per setting.
+We measured the deployed build on the Threadripper. We built and checked the published code without repeating
+the generations. The prefix comparison below uses one run per setting. The interruption test in section 6
+was a separate run with lower power and clock limits.
 
 ## Setup
 
@@ -83,6 +84,27 @@ system prompt at the front and put what changes at the end.
 The first two rows are standalone measurements and the third was taken through OpenCode. Each time is a single
 measurement and none is a speed guarantee.
 
+#### Resuming an interrupted turn
+
+The last token of a prompt replaces the checkpoint that kept the start of the read. A short tool result can
+leave no other checkpoint close by. When a single text session has no other points planned, the engine keeps
+the start in its existing set of restore points. This saves the same state without splitting the read.
+
+We ran one isolated OpenCode session at max effort with synthetic Python code. Each GPU was limited to 125 W
+and 1,800 MHz. We interrupted the answer after 426 tokens, asked OpenCode to continue, then interrupted it
+again during prefill. Each time we sent three interrupt requests. Only the first found a running turn.
+
+| Turn | Prompt tokens | Reused | Read | Prefill (s) |
+| --- | ---: | ---: | ---: | ---: |
+| Python source after a short file check | 178,247 | 1,433 | 176,814 | 483.292 |
+| Tool result, interrupted during decode | 179,350 | 178,327 | 1,023 | 14.086 |
+| First retry, interrupted during prefill | 179,784 | 179,350 | 434 | 11.912 |
+| Ask for the function name | 179,824 | 179,350 | 474 | 12.426 |
+
+On the last turn 179,781 tokens matched. The latest saved point within that prefix was at 179,350.
+The model returned the correct function name. This run checks recovery. The prompts differ between rows,
+so the times do not measure a speedup.
+
 ### 7. Report rates with the counts behind them
 
 Five independent single-turn code generation tasks completed out of ten planned. Each ran once through an isolated
@@ -106,8 +128,8 @@ decode rates ranged from 18.70 to 19.35 tok/s.
 - Prefill rate varied widely with prompt length in these measurements. The five OpenCode prompts of 709 to 756
   tokens came to 52.10 tok/s, while the standalone cold prompt of 8,192 tokens in lesson 6 took 31.064 s, about 264
   tok/s. Quote prefill as seconds for a stated prompt length.
-- The 1,048,576 token context is an allocated capacity. The longest prompt measured was 8,236 tokens and the
-  longest generation was 28,191 tokens, so nothing here describes behaviour near that limit.
+- The 1,048,576 token context is an allocated capacity. Even the separate interruption test in section 6
+  reached only 179,824 input tokens. The longest generation in the five tasks was 28,191 tokens.
 
 ### 8. What passed the checks
 

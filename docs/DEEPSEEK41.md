@@ -65,7 +65,10 @@ It places no 8,192-token limit on an answer.
 
 Reasoning defaults to `max`, temperature to 1.0 and top-p to 1.0. DSpark and MTP are off.
 The picture tower stays on CUDA 0. For a compatible text prompt the engine can keep a checkpoint near
-the first user turn and another near the end. Reuse requires matching the whole prefix. Prompts with images
-skip these automatic checkpoints.
+the first user turn and another near the end. When a turn adds too few tokens for a checkpoint inside the
+read, Strata can keep the state just before the turn. This lets a client
+[resume after an interruption](LESSONS.md#resuming-an-interrupted-turn) even if it changes the end of a tool
+result. The engine reuses a saved point only when every token up to it matches. Prompts with images skip
+these automatic checkpoints.
 
 [Install](INSTALL.md) · [Coding tasks and timings](LESSONS.md) · [Moving to the Xeon](XEON_E5_2680_V4.md)

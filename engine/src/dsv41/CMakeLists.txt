@@ -28,6 +28,11 @@ target_link_libraries(strata_dsv41_host PUBLIC strata_quant Threads::Threads)
 
 # Host unit tests (build and run with zero GPU required).
 if(STRATA_BUILD_TESTS)
+  add_executable(ds4_marks_test "${_dsv41_tests_dir}/ds4_marks_test.cpp")
+  target_include_directories(ds4_marks_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+  set_target_properties(ds4_marks_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+  add_test(NAME ds4_marks_test COMMAND ds4_marks_test)
+
   add_executable(ds4_q10_test "${_dsv41_tests_dir}/ds4_q10_test.cpp")
   target_link_libraries(ds4_q10_test PRIVATE strata_dsv41_host)
   set_target_properties(ds4_q10_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")

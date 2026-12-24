@@ -1,6 +1,7 @@
 # DeepSeek-V4.1-Flash-1214 su due RTX 4060 Ti da 16 GiB
 
-Queste misure provengono dal server in uso sul Threadripper prima della pubblicazione.
+Queste misure provengono dal server in uso sul Threadripper. Per la prova di interruzione della sezione 6
+abbiamo ridotto i limiti di potenza e frequenza delle GPU.
 La [versione inglese](../LESSONS.md) riporta i tempi dei cinque compiti di programmazione.
 La versione pubblicata è stata compilata e controllata senza ripetere le generazioni.
 
@@ -80,6 +81,29 @@ cambia.
 Le prime due righe sono misure standalone, la terza è stata presa tramite OpenCode. Ogni tempo è una misura singola
 e nessuno è una garanzia di velocità.
 
+#### Riprendere un turno interrotto
+
+L'ultimo token del prompt sostituisce il checkpoint che conservava lo stato a inizio lettura. Se uno strumento
+restituisce poco testo, può mancare un altro checkpoint vicino. In una singola sessione di testo, quando non
+sono previsti altri punti di ripristino, il motore conserva quello iniziale tra i punti che ha già a disposizione.
+Salva lo stesso stato senza suddividere la lettura del prompt.
+
+Abbiamo eseguito una prova con una sessione isolata di OpenCode a effort max, codice Python sintetico e limiti
+di 125 W e 1.800 MHz per GPU. Abbiamo interrotto la risposta dopo 426 token, chiesto a OpenCode di continuare
+e interrotto di nuovo il turno durante il prefill. Ogni volta abbiamo inviato tre richieste di interruzione.
+Solo la prima ha trovato un turno attivo.
+
+| Turno | Token del prompt | Riutilizzati | Letti | Prefill (s) |
+| --- | ---: | ---: | ---: | ---: |
+| Sorgenti Python dopo un breve controllo su file | 178.247 | 1.433 | 176.814 | 483,292 |
+| Risultato dello strumento, interruzione durante il decode | 179.350 | 178.327 | 1.023 | 14,086 |
+| Prima ripresa, interruzione durante il prefill | 179.784 | 179.350 | 434 | 11,912 |
+| Richiesta del nome della funzione | 179.824 | 179.350 | 474 | 12,426 |
+
+Nell'ultimo turno coincidevano 179.781 token. Il punto di ripristino più recente entro quel prefisso era a
+179.350 token. Il modello ha restituito il nome corretto della funzione. La prova verifica la ripresa della
+sessione. I prompt cambiano tra le righe, quindi i tempi non misurano il guadagno di velocità.
+
 ### 7. Quanto tempo hanno richiesto i cinque compiti
 
 Cinque task indipendenti di generazione di codice a turno singolo sono stati completati su dieci previsti. Ognuno è
@@ -94,8 +118,8 @@ tok/s in decode.
   709 a 756 token hanno dato 52,10 tok/s, mentre il prompt a freddo standalone da 8192 token della lezione 6 ha
   richiesto 31,064 s, circa 264 tok/s. Conviene indicare il prefill in secondi per una lunghezza di prompt
   dichiarata.
-- Il contesto da 1.048.576 token è una capacità allocata. Il prompt più lungo misurato era di 8236 token e la
-  generazione più lunga di 28.191 token, quindi nulla qui descrive il comportamento vicino a quel limite.
+- Il contesto da 1.048.576 token è una capacità allocata. Anche la prova di interruzione della sezione 6
+  è arrivata solo a 179.824 token di input. La generazione più lunga dei cinque compiti era di 28.191 token.
 
 ### 8. Che cosa hanno verificato i test
 
