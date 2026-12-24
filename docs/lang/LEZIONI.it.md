@@ -64,8 +64,8 @@ usa RAM e gli slot usano VRAM.
 
 ### 6. I checkpoint di prefisso premiano i prompt stabili
 
-Il server crea in automatico checkpoint di prefisso sicuri, solo su testo compatibile, e li riusa soltanto quando
-l'intero prefisso coincide.
+Il server crea in automatico i checkpoint e li riusa soltanto quando l'intero prefisso coincide.
+Per queste tre misure abbiamo usato prompt di solo testo.
 
 | Caso | Token del prompt | Token riusati | Prefill senza checkpoint (s) | Prefill con checkpoint (s) |
 | --- | --- | --- | --- | --- |
@@ -103,6 +103,24 @@ Solo la prima ha trovato un turno attivo.
 Nell'ultimo turno coincidevano 179.781 token. Il punto di ripristino più recente entro quel prefisso era a
 179.350 token. Il modello ha restituito il nome corretto della funzione. La prova verifica la ripresa della
 sessione. I prompt cambiano tra le righe, quindi i tempi non misurano il guadagno di velocità.
+
+#### Riprendere un turno con immagini
+
+Due immagini possono avere lo stesso numero di token e pixel diversi. Prima di riusare un punto il server
+controlla la posizione di ogni immagine e l'hash delle dimensioni e dei pixel. Se si aggiunge, si rimuove o
+si cambia un'immagine, i punti successivi all'inizio di quell'immagine vengono esclusi. I punti restano in
+memoria con la conversazione.
+
+Abbiamo inviato 59 immagini sintetiche tramite l'API di chat. Il turno successivo ha aggiunto 1.014 token.
+Abbiamo chiuso lo stream durante il prefill e modificato gli ultimi tre token. Alla ripresa, su 2.292 token
+Strata ne ha riusati 2.274 e ne ha letti 18 in 1,411 s. Dopo un'altra interruzione durante il decode ne ha
+letti 19 in 0,985 s. In entrambi i casi ha riusato tutte le immagini. In una prova separata abbiamo sostituito
+un'immagine con un'altra delle stesse dimensioni. Gli ID dei token sono rimasti identici e il server ha letto
+la nuova immagine.
+
+Abbiamo provato anche con sei immagini sintetiche in OpenCode, inviando tre interruzioni durante il decode e
+tre durante il prefill successivo. Sull'ultimo prompt Strata ha riusato 2.427 token su 2.469 e ha letto gli
+altri 42 in 1,940 s.
 
 ### 7. Quanto tempo hanno richiesto i cinque compiti
 

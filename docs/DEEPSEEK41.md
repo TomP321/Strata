@@ -68,7 +68,8 @@ The picture tower stays on CUDA 0. For a compatible text prompt the engine can k
 the first user turn and another near the end. When a turn adds too few tokens for a checkpoint inside the
 read, Strata can keep the state just before the turn. This lets a client
 [resume after an interruption](LESSONS.md#resuming-an-interrupted-turn) even if it changes the end of a tool
-result. The engine reuses a saved point only when every token up to it matches. Prompts with images skip
-these automatic checkpoints.
+result. In a single session with pictures, Strata keeps the start of the turn and, when the read allows it,
+a point near the end of the prompt after the last picture. A point is usable only if the tokens up to it
+match and the same pictures occur at the same positions. A server restart clears these points.
 
 [Install](INSTALL.md) · [Coding tasks and timings](LESSONS.md) · [Moving to the Xeon](XEON_E5_2680_V4.md)

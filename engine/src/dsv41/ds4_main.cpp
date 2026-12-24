@@ -1170,16 +1170,7 @@ int serve(strata::ds4::Model& m, const std::string& eos_list, bool spec, float c
         const size_t n_state = st.size();
         size_t c = 0;
         while (c < n_state && c < r.ids.size() && st[c] == r.ids[c]) ++c;
-        // the same tokens with another picture (or none) do not share the state from that picture's span on
-        auto same = [](const std::vector<Pic>& v, const Pic& q) {
-            for (const Pic& x : v)
-                if (x.start == q.start && x.hash == q.hash) return true;
-            return false;
-        };
-        for (const Pic& q : pics)
-            if ((size_t) q.start < c && !same(held, q)) c = (size_t) q.start;
-        for (const Pic& q : held)
-            if ((size_t) q.start < c && !same(pics, q)) c = (size_t) q.start;
+        c = strata::ds4::picture_prefix(c, held, pics);
         size_t from = 0;
         bool took = false, continued = false;   // (continued: the conversation goes on - its anchor stays)
         // the conversation continues, reused in place - a conversation has to be in the model first: a fresh engine
@@ -1219,6 +1210,11 @@ int serve(strata::ds4::Model& m, const std::string& eos_list, bool spec, float c
                         r.ids.size(), r.max_new, (long long) m.max_context());
             std::fflush(stdout);
             return false;
+        }
+        static const int user_boundary = (int) env_num("DS4_LOCAL_CONTEXT_MARK", 0);
+        if (user_boundary > 0 && tag.empty() && from > 0) {
+            std::printf("RESUME %zu\n", from);
+            std::fflush(stdout);
         }
         std::string err;
         bool ok = true;
@@ -1279,14 +1275,21 @@ int serve(strata::ds4::Model& m, const std::string& eos_list, bool spec, float c
         int64_t& tail_at = P.tail_at;
         tail_at = -1;
         P.ms_main = P.ms_tail = 0.0;
-        static const int user_boundary = (int) env_num("DS4_LOCAL_CONTEXT_MARK", 0);
-        const bool auto_marks = user_boundary > 0 && tag.empty() && pics.empty() && !geni && r.marks.empty() &&
+        const bool auto_marks = user_boundary > 0 && tag.empty() && r.marks.empty() &&
                                 r.pin == 0 && r.shared < 0 && r.tail < 0 && m.marks_cap() > 0 &&
                                 m.prompt_chunk() >= 1024 && std::getenv("DS4_LAST_WINDOW") == nullptr;
+        const bool text_marks = auto_marks && pics.empty() && !geni;
+        const bool picture_marks = auto_marks && !pics.empty() && slot_max == 0 && reuse;
         if (m.marks_cap() > 0) {
             std::vector<int64_t> asked = r.marks;
+            // Picture points belong to this conversation only. Never share them by token IDs alone.
+            if (picture_marks && total - from <= (size_t) m.feed_unit()) {
+                const int64_t at = strata::ds4::picture_tail(from, total, m.marks_cap(), pics);
+                if (at > (int64_t) from && m.marks_inside((int) (total - from), {at - (int64_t) from}))
+                    asked.push_back(at);
+            }
             // Keep the text checkpoints inside the existing feed. Never split the work to add one.
-            if (auto_marks && total - from >= 1024 && total - from <= (size_t) m.feed_unit()) {
+            if (text_marks && total - from >= 1024 && total - from <= (size_t) m.feed_unit()) {
                 std::vector<int64_t> rel;
                 size_t sys = 0;
                 // The native reuse path also checks the entire token prefix and
@@ -1332,7 +1335,8 @@ int serve(strata::ds4::Model& m, const std::string& eos_list, bool spec, float c
                 cuts = strata::ds4::mark_plan(asked, shared, (int64_t) from, (int64_t) total, m.marks_cap(), 16, spans);
             }
         }
-        strata::ds4::save_prompt_start(m, from, total, cuts, auto_marks && held.empty() && slot_max == 0 && reuse);
+        const bool keep_start = picture_marks || (text_marks && held.empty() && slot_max == 0 && reuse);
+        strata::ds4::save_prompt_start(m, from, total, cuts, keep_start, picture_marks);
         if (user_boundary > 0 && tag.empty() && from < n_state)
             std::fprintf(stderr, "ds4: prefix state=%zu common=%zu restored=%zu prompt=%zu\n", n_state, c, from, total);
         if (!cuts.empty() && cuts[0].pos == (int64_t) from) m.mark(cuts[next_cut++].shared);   // (the state as it is)

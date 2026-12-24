@@ -34,13 +34,44 @@ struct MarkAt {
     bool shared = false;
 };
 
-// STOP can go back to the start of this read. Checkpoint 1 holds it until the last token of the prompt
-// replaces it. On a text turn with no other points planned, keep the same state as a mark instead. Then
-// a client that sends an edited tool result after STOP can still use the conversation before that turn.
+// The token IDs alone do not identify a picture. Check both directions so an insertion, replacement or
+// removal ends the common prefix at the first affected span. Only the held pictures have lengths here.
+template <class Pictures>
+inline size_t picture_prefix(size_t common, const Pictures& held, const Pictures& requested) {
+    const auto same = [](const Pictures& pictures, const auto& q) {
+        for (const auto& x : pictures)
+            if (x.start == q.start && x.hash == q.hash) return true;
+        return false;
+    };
+    for (const auto& q : requested)
+        if ((size_t) q.start < common && !same(held, q)) common = (size_t) q.start;
+    for (const auto& q : held)
+        if ((size_t) q.start < common && (q.len > common - (size_t) q.start || !same(requested, q)))
+            common = (size_t) q.start;
+    return common;
+}
+
+// Keep the tail after every picture, even when the last one ends in the final 16 tokens. Leave space for
+// checkpoint 1. With only one mark, an existing prefix takes priority over the tail.
+template <class Pictures>
+inline int64_t picture_tail(int64_t from, int64_t total, int cap, const Pictures& pics) {
+    if (pics.empty() || cap <= 0 || (from > 0 && cap == 1) || total - from < 512) return -1;
+    int64_t at = total - 16;
+    for (const auto& q : pics) {
+        const int64_t start = q.start;
+        if (q.len == 0 || start < 0 || start >= total || q.len > (size_t) (total - start)) return -1;
+        at = std::max(at, start + (int64_t) q.len);
+    }
+    return at < total - 1 ? at : -1;
+}
+
+// The prompt's last token replaces checkpoint 1. Keep the start of a picture turn even with a tail
+// point, since a changed picture can rule out the tail on the next request.
 template <class Model>
-inline void save_prompt_start(Model& m, int64_t from, int64_t total, const std::vector<MarkAt>& cuts, bool automatic) {
+inline void save_prompt_start(Model& m, int64_t from, int64_t total, const std::vector<MarkAt>& cuts,
+                              bool automatic, bool pictures = false) {
     if (from <= 0 || from >= total) return;
-    if (automatic && cuts.empty()) m.mark(false);
+    if (automatic && (pictures || cuts.empty())) m.mark(false);
     else m.checkpoint(1);
 }
 

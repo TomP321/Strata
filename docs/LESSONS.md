@@ -67,8 +67,8 @@ and this machine has 128 GiB of the first and 16 GiB per card of the second.
 
 ### 6. Prefix checkpoints reward stable prompts
 
-The server takes safe prefix checkpoints automatically, only on compatible text, and reuses one only when the full
-prefix matches.
+The server takes prefix checkpoints automatically and reuses one only when the full prefix matches.
+These three measurements used text prompts.
 
 | Case | Prompt tokens | Reused tokens | Prefill without checkpoints (s) | Prefill with checkpoints (s) |
 | --- | --- | --- | --- | --- |
@@ -104,6 +104,21 @@ again during prefill. Each time we sent three interrupt requests. Only the first
 On the last turn 179,781 tokens matched. The latest saved point within that prefix was at 179,350.
 The model returned the correct function name. This run checks recovery. The prompts differ between rows,
 so the times do not measure a speedup.
+
+#### Resuming with pictures
+
+Two pictures can have the same number of image tokens and different pixels. The server checks each
+picture's position and the hash of its size and pixels before reusing a point. Adding, removing or changing
+a picture rules out points past the start of that picture. The points stay with the conversation in memory.
+
+We sent 59 synthetic pictures through the chat API. The next turn added 1,014 tokens. We closed the stream
+during prefill and changed the last three tokens. Of the 2,292 tokens on retry, Strata reused 2,274 and read
+18 in 1.411 s. After another interruption during decode it read 19 in 0.985 s. Neither retry read the pictures
+again. In a separate check, replacing a picture with another of the same size left the token IDs unchanged.
+The server read the new picture.
+
+We also ran OpenCode with six synthetic pictures, sending three interrupts during decode and three during
+the next prefill. The final prompt reused 2,427 of 2,469 tokens and read the other 42 in 1.940 s.
 
 ### 7. Report rates with the counts behind them
 
