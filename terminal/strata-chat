@@ -1,0 +1,386 @@
+#!/usr/bin/env bash
+# strata-chat apre DeepSeek V4.1 Flash sulla porta locale 8080.
+# Il servizio si avvia quando serve, con entrambe le GPU e la visione su GPU 0.
+# Il livello di ragionamento predefinito è Max.
+#
+# Digita strata-chat e scrivi la tua domanda.
+# Per allegare una foto, scrivi /immagine seguito dal percorso del file.
+# Usa /aiuto per i comandi e /esci per uscire.
+
+set -u
+
+URL="http://127.0.0.1:8080"
+SERVICE="strata-deepseek-1214"
+ctl=(systemctl --user)
+start=(systemctl --user start)
+journal="journalctl --user"
+effort=""
+WAIT_MAX=1200          # secondi di attesa massima per il caricamento del modello
+
+show_think=true
+web=0
+system=""
+question=""
+picture=""
+picture_type=""
+
+usage() { sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; }
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -d|--deepseek)
+      URL="http://127.0.0.1:8080"
+      SERVICE="strata-deepseek-1214"
+      ;;
+    --rapido|--max)
+      mode=none
+      if [ "$1" = --max ]; then mode=max; fi
+      if [ -n "$effort" ] && [ "$effort" != "$mode" ]; then
+        echo "Scegli una sola opzione fra --rapido e --max." >&2
+        exit 2
+      fi
+      effort="$mode"
+      ;;
+    -i|--immagine)
+      if [ -n "$picture" ] || [ -z "${2:-}" ]; then
+        echo "Con -i indica un solo file immagine." >&2
+        exit 2
+      fi
+      picture="$2"
+      shift
+      ;;
+    -w|--web)      web=1 ;;
+    -n|--no-think) show_think=false ;;
+    -s|--system)   [ $# -ge 2 ] || { echo "manca il testo dopo $1" >&2; exit 2; }; system="$2"; shift ;;
+    -h|--help)     usage; exit 0 ;;
+    --)            shift; question="$*"; break ;;
+    -*)            echo "opzione sconosciuta: $1" >&2; usage >&2; exit 2 ;;
+    *)             question="$*"; break ;;
+  esac
+  shift
+done
+
+if [ -n "$effort" ] && { [ "$SERVICE" != strata-deepseek-1214 ] || [ "$web" = 1 ]; }; then
+  echo "Il livello di ragionamento si sceglie nella chat locale da terminale." >&2
+  exit 2
+fi
+prepare_picture() {
+  local path="$1" kind
+  case "$path" in
+    '~/'*) path="$HOME/${path:2}" ;;
+    /*) ;;
+    *) path="./$path" ;;
+  esac
+  if [ ! -f "$path" ] || [ ! -r "$path" ]; then
+    echo "Immagine non leggibile. Controlla il percorso del file." >&2
+    return 2
+  fi
+  kind="$(file --brief --dereference --mime-type -- "$path")" || return 2
+  case "$kind" in
+    image/png|image/jpeg|image/webp) ;;
+    *) echo "Usa un file PNG, JPEG o WebP." >&2; return 2 ;;
+  esac
+  picture="$path"
+  picture_type="$kind"
+}
+
+if [ -n "$picture" ]; then
+  if [ "$SERVICE" != strata-deepseek-1214 ] || [ "$web" = 1 ]; then
+    echo "Allega l'immagine nella chat locale da terminale." >&2
+    exit 2
+  fi
+  prepare_picture "$picture" || exit 2
+fi
+
+for c in curl jq; do
+  command -v "$c" >/dev/null || { echo "manca il comando '$c'" >&2; exit 1; }
+done
+
+if [ -t 1 ]; then
+  B=$'\e[1m'; D=$'\e[2m'; C=$'\e[1;36m'; G=$'\e[1;32m'; R=$'\e[31m'; Z=$'\e[0m'
+else
+  B=""; D=""; C=""; G=""; R=""; Z=""
+fi
+
+auth=()
+[ -n "${STRATA_API_KEY:-}" ] && auth=(-H "Authorization: Bearer $STRATA_API_KEY")
+
+health() { curl -s -m 3 "${auth[@]}" "$URL/health" 2>/dev/null; }
+loaded() { health | jq -e '.loaded == true' >/dev/null 2>&1; }
+
+# L'avvio automatico è riservato al servizio locale DeepSeek.
+is_local() {
+  case "$SERVICE@$URL" in
+    strata-deepseek-1214@http://127.0.0.1:8080|strata-deepseek-1214@http://localhost:8080)
+      "${ctl[@]}" cat "$SERVICE" >/dev/null 2>&1 ;;
+    *) return 1 ;;
+  esac
+}
+
+# Avvia il servizio se è fermo e aspetta che il modello sia caricato.
+ensure_server() {
+  if is_local; then
+    if ! "${ctl[@]}" is-active --quiet "$SERVICE"; then
+      loaded && return 0
+      echo "Avvio $SERVICE (${start[*]} $SERVICE)..."
+      "${start[@]}" "$SERVICE" || { echo "${R}Non sono riuscito ad avviare $SERVICE.${Z}" >&2; return 1; }
+    fi
+  fi
+  local t0=$SECONDS
+  while ! loaded; do
+    if is_local && "${ctl[@]}" is-failed --quiet "$SERVICE" 2>/dev/null; then
+      printf '\n%s\n' "${R}Il servizio $SERVICE è fallito. Controlla con $journal -u $SERVICE -n 50${Z}" >&2
+      return 1
+    fi
+    if ! is_local && [ -z "$(health)" ]; then
+      printf '\n%s\n' "${R}Avvia prima terminal/strata serve. Nessun server risponde su $URL.${Z}" >&2
+      return 1
+    fi
+    if [ $((SECONDS - t0)) -ge "$WAIT_MAX" ]; then
+      printf '\n%s\n' "${R}Dopo $WAIT_MAX s il server su $URL non è ancora pronto.${Z}" >&2
+      return 1
+    fi
+    printf '\rCarico il modello... %d s ' $((SECONDS - t0))
+    sleep 2
+  done
+  [ $((SECONDS - t0)) -gt 0 ] && printf '\rModello pronto in %d s.      \n' $((SECONDS - t0))
+  return 0
+}
+
+web_hint() {
+  local port="${URL##*:}"
+  echo "${D}Chat web: $URL  (da un altro computer aggiungi  -L $port:127.0.0.1:$port  al comando ssh e apri http://127.0.0.1:$port)${Z}"
+}
+
+open_web() {
+  if [ -n "${BROWSER:-}" ]; then
+    "$BROWSER" "$URL" && { echo "Aperta nel browser: $URL"; return; }
+  elif [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && command -v xdg-open >/dev/null; then
+    xdg-open "$URL" >/dev/null 2>&1 && { echo "Aperta nel browser: $URL"; return; }
+  fi
+  local port="${URL##*:}"
+  echo "La chat web di Strata è su $URL, raggiungibile solo da questa macchina."
+  echo "Dal tuo computer:"
+  echo "  1. collegati con:  ssh -L $port:127.0.0.1:$port ${USER}@<questo-server>"
+  echo "  2. apri nel browser:  http://127.0.0.1:$port"
+}
+
+ensure_server || exit 1
+
+info="$(health)"
+if [ "$SERVICE" = strata-deepseek-1214 ] && ! jq -e '.family == "deepseek41" and .model == "deepseek-v4.1-flash-gsq-rco-iq2_xxs"' <<<"$info" >/dev/null; then
+  echo "La porta 8080 non sta servendo il modello DeepSeek V4.1 Flash IQ2_XXS configurato." >&2
+  exit 1
+fi
+if [ -n "$picture" ] && ! jq -e '.images == true' <<<"$info" >/dev/null; then
+  echo "La visione di DeepSeek non è disponibile sul server." >&2
+  exit 1
+fi
+if [ "$web" = 1 ]; then
+  open_web
+  exit 0
+fi
+
+model="$(jq -r '.model // "strata"' <<<"$info")"
+ctx="$(jq -r '.max_context // 0' <<<"$info")"
+progress=false
+if [ "$SERVICE" = strata-deepseek-1214 ] && [ -t 1 ]; then progress=true; fi
+
+tmp="$(mktemp -d)"
+msgs="$tmp/messages.json"; req="$tmp/request.json"; raw="$tmp/stream.txt"; part="$tmp/part.txt"
+
+generating=0
+interrupted=0
+cleanup() { rm -rf "$tmp"; }
+trap cleanup EXIT
+on_int() {
+  if [ "$generating" = 1 ]; then
+    interrupted=1
+  else
+    printf '%s\n' "$Z"
+    exit 130
+  fi
+}
+trap on_int INT
+
+reset_chat() {
+  if [ -n "$system" ]; then
+    jq -n --arg s "$system" '[{role:"system",content:$s}]' > "$msgs"
+  else
+    echo '[]' > "$msgs"
+  fi
+}
+
+add_message() {  # ruolo, file col testo
+  jq --arg role "$1" --rawfile text "$2" '. + [{role:$role, content:$text}]' "$msgs" > "$msgs.new" && mv "$msgs.new" "$msgs"
+}
+
+drop_last() { jq '.[:-1]' "$msgs" > "$msgs.new" && mv "$msgs.new" "$msgs"; }
+
+# Stampa lo stream man mano: il ragionamento in grigio, poi la risposta.
+STREAM_FILTER='
+foreach (inputs | select(startswith("data: {")) | .[6:] | fromjson?) as $e
+  ({mode:"", out:""};
+   ($e.choices[0].delta // {}) as $d
+   | if ($e.prompt_progress.total // 0) >= 4096 then
+       $e.prompt_progress as $p
+       | .out = (if ($p.processed // 0) <= (.read // 0) then "" else
+           "\r\u001b[2Kstrata> prefill  \($p.processed)/\($p.total) · \((100 * $p.processed / $p.total)|floor)%"
+           + (if (.read // 0) > 0 and ($p.time_ms // 0) > (.elapsed // 0) then " · \((1000 * ($p.processed - .read) / ($p.time_ms - .elapsed))|round) tok/s" else "" end)
+         end)
+       | .read = $p.processed | .elapsed = ($p.time_ms // 0)
+     elif ($d.reasoning_content // "") != "" then
+       .out = (if $think then (if .mode != "r" then $dim else "" end) + $d.reasoning_content else "" end)
+       | .mode = "r"
+     elif ($d.content // "") != "" then
+       .out = (if .mode == "r" and $think then $off + "\n\n" else "" end) + $d.content
+       | .mode = "c"
+     else .out = "" end
+   | if (.read // 0) > 0 and .mode != "" then .out = ("\r\u001b[2Kstrata> " + .out) | .read = 0 else . end;
+   .out | select(. != ""))'
+
+ask() {  # file col testo dell'utente
+  if [ -n "$picture" ]; then
+    base64 --wrap=0 -- "$picture" > "$tmp/picture.b64" || return 1
+    jq --rawfile text "$1" --rawfile data "$tmp/picture.b64" --arg mime "$picture_type" \
+      '. + [{role:"user", content:[
+        {type:"image_url",image_url:{url:("data:"+$mime+";base64,"+$data)}},
+        {type:"text",text:$text}
+      ]}]' "$msgs" > "$msgs.new" && mv "$msgs.new" "$msgs" || return 1
+    picture=""
+  else
+    add_message user "$1" || return 1
+  fi
+  jq -n --arg model "$model" --slurpfile m "$msgs" --arg effort "$effort" --argjson progress "$progress" \
+     '{model:$model, stream:true, stream_options:{include_usage:true}, messages:$m[0]}
+      + (if $progress then {return_progress:true} else {} end)
+      + (if $effort != "" then {reasoning_effort:$effort} else {} end)' > "$req"
+  : > "$raw"
+  interrupted=0; generating=1
+  printf '%s' "${G}strata>${Z} "
+  curl -sN "${auth[@]}" -H 'Content-Type: application/json' --data-binary @"$req" "$URL/v1/chat/completions" \
+    | tee "$raw" \
+    | jq --unbuffered -n -R -rj --argjson think "$show_think" --arg dim "$D" --arg off "$Z" "$STREAM_FILTER"
+  generating=0
+  printf '%s\n' "$Z"
+
+  # errore: o tutta la risposta è un JSON di errore, o arriva dentro lo stream
+  local err
+  err="$(jq -r '.error.message // empty' "$raw" 2>/dev/null | head -n1)"
+  [ -z "$err" ] && err="$(jq -R -r 'select(startswith("data: {")) | .[6:] | fromjson? | .error.message? // empty' "$raw" 2>/dev/null | head -n1)"
+
+  jq -R -rj 'select(startswith("data: {")) | .[6:] | fromjson? | .choices[0]?.delta?.content // empty' "$raw" > "$part" 2>/dev/null
+
+  if [ -n "$err" ]; then
+    echo "${R}Errore del server: $err${Z}"
+  elif [ "$interrupted" = 1 ]; then
+    echo "${D}(interrotto)${Z}"
+  elif [ ! -s "$raw" ]; then
+    echo "${R}Nessuna risposta da $URL: il server è acceso?${Z}"
+  fi
+
+  if [ -s "$part" ]; then
+    add_message assistant "$part"
+  else
+    drop_last      # niente risposta: la domanda non resta nella conversazione
+    return 1
+  fi
+
+  local stats
+  stats="$(jq -R -r -n --argjson ctx "$ctx" '
+    reduce (inputs | select(startswith("data: {")) | .[6:] | fromjson?) as $e ({};
+      if $e.timings then .t = $e.timings else . end | if $e.usage then .u = $e.usage else . end)
+    | select(.t or .u)
+    | def sec: ((. // 0) / 10 | round) / 100;      # ms -> s con due decimali
+      def rate: ((. // 0) * 10 | round) / 10;
+      [ (if .t then
+           "prefill  \(.t.prompt_n // 0) token in \(.t.prompt_ms | sec) s · \(.t.prompt_per_second | rate) tok/s"
+           + (if (.t.cache_n // 0) > 0 then " · \(.t.cache_n) dalla cache" else "" end),
+           "decode   \(.t.predicted_n // 0) token in \(.t.predicted_ms | sec) s · \(.t.predicted_per_second | rate) tok/s"
+         else empty end),
+        (if .u and $ctx > 0 then "contesto \(.u.total_tokens)/\($ctx)" else empty end) ]
+    | join("\n")' "$raw" 2>/dev/null)"
+  [ -n "$stats" ] && echo "${D}$stats${Z}"
+  return 0
+}
+
+reset_chat
+
+# Una domanda sola, da argomento o da stdin non interattivo.
+if [ -n "$question" ] || [ ! -t 0 ]; then
+  if [ -n "$question" ]; then printf '%s' "$question" > "$tmp/in.txt"; else cat > "$tmp/in.txt"; fi
+  [ -s "$tmp/in.txt" ] || { echo "domanda vuota" >&2; exit 2; }
+  ask "$tmp/in.txt"
+  exit $?
+fi
+
+help() {
+  if [ "$SERVICE" = strata-deepseek-1214 ]; then
+    echo "  /immagine percorso   allega un file alla prossima domanda (senza virgolette)"
+    echo "  /immagine            annulla l'allegato in attesa"
+  fi
+  cat <<EOF
+  /nuova      ricomincia la conversazione da zero
+  /pensiero   mostra o nasconde il ragionamento del modello
+  /web        come aprire la chat web di Strata
+  /esci       esce (anche Ctrl-D)
+  """         apre e chiude un messaggio su più righe
+  Ctrl-C      durante la risposta la interrompe, al prompt esce
+EOF
+}
+
+if [ "$SERVICE" = strata-deepseek-1214 ]; then
+  echo "${B}Strata${Z} · DeepSeek V4.1 Flash · $URL"
+  echo "${D}Una sessione · $ctx token di contesto · GPU 0 e 1${Z}"
+  if jq -e '.images == true' <<<"$info" >/dev/null; then
+    echo "${D}/immagine percorso per allegare una foto${Z}"
+  fi
+else
+  echo "${B}Strata${Z} · $model · $URL"
+fi
+echo "${D}/aiuto per i comandi, /esci o Ctrl-D per uscire${Z}"
+echo
+
+while true; do
+  IFS= read -e -r -p $'\001'"$C"$'\002''tu>'$'\001'"$Z"$'\002'' ' line || { echo; break; }
+  case "$line" in
+    "")                 continue ;;
+    /esci|/exit|/quit)  break ;;
+    /aiuto|/help)       help; continue ;;
+    /nuova|/new|/reset) picture=""; reset_chat; echo "${D}Conversazione azzerata.${Z}"; continue ;;
+    /immagine|"/immagine "*)
+      if [ "$SERVICE" != strata-deepseek-1214 ] || ! jq -e '.images == true' <<<"$info" >/dev/null; then
+        echo "Per allegare immagini occorre la visione attiva nella chat locale."
+        continue
+      fi
+      picture=""
+      if [ "$line" = /immagine ]; then
+        echo "Nessun allegato in attesa."
+      elif prepare_picture "${line#/immagine }"; then
+        echo "Immagine pronta per la prossima domanda. Usa /immagine per annullare."
+      fi
+      continue ;;
+    /web)               open_web; continue ;;
+    /pensiero|/think)
+      if [ "$show_think" = true ]; then show_think=false; echo "${D}Ragionamento nascosto.${Z}"
+      else show_think=true; echo "${D}Ragionamento visibile.${Z}"; fi
+      continue ;;
+    /*)                 echo "Comando sconosciuto: $line (prova /aiuto)"; continue ;;
+  esac
+  history -s -- "$line"
+  if [ "${line:0:3}" = '"""' ]; then
+    text="${line:3}"
+    while [ "${text: -3}" != '"""' ]; do
+      IFS= read -e -r -p '... ' more || break
+      text+=$'\n'"$more"
+    done
+    text="${text%\"\"\"}"
+    text="${text#$'\n'}"
+    printf '%s' "$text" > "$tmp/in.txt"
+  else
+    printf '%s' "$line" > "$tmp/in.txt"
+  fi
+  [ -s "$tmp/in.txt" ] || continue
+  ask "$tmp/in.txt"
+  echo
+done

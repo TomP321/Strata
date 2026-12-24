@@ -1,0 +1,74 @@
+{
+  "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-00001-of-00005.gguf": {
+    "sha256": "821a0a6fed78fd0e20cddb78a2fca1b48279dc68041f0d7d15b6b25dad69cbbf",
+    "bytes": 5779751,
+    "repo": "ISTA-DASLab/DeepSeek-V4.1-Flash-1214-GSQ-RCO-GGUF",
+    "revision": "02631ea947c2548e52b520d72a8fe63d43804bf5",
+    "path": "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-00001-of-00005.gguf",
+    "component": "model",
+    "required": true
+  },
+  "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-00002-of-00005.gguf": {
+    "sha256": "735a420392c1d334efeeb51d6e419aae7ddd8ed72489c8d2f9f35293933db723",
+    "bytes": 39822993184,
+    "repo": "ISTA-DASLab/DeepSeek-V4.1-Flash-1214-GSQ-RCO-GGUF",
+    "revision": "02631ea947c2548e52b520d72a8fe63d43804bf5",
+    "path": "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-00002-of-00005.gguf",
+    "component": "model",
+    "required": true
+  },
+  "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-00003-of-00005.gguf": {
+    "sha256": "d1e2283185acfb61d0829f524f5397dbbdbdffaadd0491705c7b8415847099d7",
+    "bytes": 39185697280,
+    "repo": "ISTA-DASLab/DeepSeek-V4.1-Flash-1214-GSQ-RCO-GGUF",
+    "revision": "02631ea947c2548e52b520d72a8fe63d43804bf5",
+    "path": "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-00003-of-00005.gguf",
+    "component": "model",
+    "required": true
+  },
+  "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-00004-of-00005.gguf": {
+    "sha256": "440ee858b909d66a2e1cb09a39dbda60901ad2a25ce2d919e777ff4249988735",
+    "bytes": 38856356416,
+    "repo": "ISTA-DASLab/DeepSeek-V4.1-Flash-1214-GSQ-RCO-GGUF",
+    "revision": "02631ea947c2548e52b520d72a8fe63d43804bf5",
+    "path": "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-00004-of-00005.gguf",
+    "component": "model",
+    "required": true
+  },
+  "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-00005-of-00005.gguf": {
+    "sha256": "d94ab5ae0c9d0ec6807d1c47b485c1afd6af512b7202835c7ac459b63b4f4f5d",
+    "bytes": 20934862400,
+    "repo": "ISTA-DASLab/DeepSeek-V4.1-Flash-1214-GSQ-RCO-GGUF",
+    "revision": "02631ea947c2548e52b520d72a8fe63d43804bf5",
+    "path": "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-00005-of-00005.gguf",
+    "component": "model",
+    "required": true
+  },
+  "mmproj-DeepSeek-V4.1-Flash-1214-BF16.gguf": {
+    "sha256": "2ea2e7ba633ce29279d184392314874258cf34fb6d7f9be4572e2cc2e6f82cde",
+    "bytes": 972208096,
+    "repo": "ISTA-DASLab/DeepSeek-V4.1-Flash-1214-GSQ-RCO-GGUF",
+    "revision": "02631ea947c2548e52b520d72a8fe63d43804bf5",
+    "path": "mmproj-DeepSeek-V4.1-Flash-1214-BF16.gguf",
+    "component": "vision",
+    "required": true
+  },
+  "engram/model-00047-of-00048.safetensors": {
+    "path": "model-00047-of-00048.safetensors",
+    "sha256": "d2f2b00b1913d0c508acee1c04051c648ce9dcf4e0328702fc5f0ed4d14dc7bf",
+    "bytes": 101535150936,
+    "repo": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "revision": "1589ebaad349c28fa53ee02584ff0b48c1728522",
+    "component": "engram",
+    "required": true
+  },
+  "engram/model-00048-of-00048.safetensors": {
+    "path": "model-00048-of-00048.safetensors",
+    "sha256": "56f2a0e34e77d02ced3a9a25569283b1836dd0480faeb5c26811d9fdb70e9ead",
+    "bytes": 101537926640,
+    "repo": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "revision": "1589ebaad349c28fa53ee02584ff0b48c1728522",
+    "component": "engram",
+    "required": true
+  }
+}

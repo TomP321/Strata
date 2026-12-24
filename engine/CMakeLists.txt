@@ -1,0 +1,34 @@
+# Strata Engine - top-level build.
+#
+# The two RTX 4060 Ti cards use sm_89. Keep the CPU tiers in separate translation units so the
+# same build runs on the Threadripper and the Xeon.
+cmake_minimum_required(VERSION 3.24)
+if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES AND NOT DEFINED ENV{CUDAARCHS})
+  set(CMAKE_CUDA_ARCHITECTURES "89-real" CACHE STRING "CUDA SM for the two RTX 4060 Ti cards")
+endif()
+project(strata VERSION 0.1.92 LANGUAGES CXX CUDA)
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$")
+  message(FATAL_ERROR "This distribution targets Linux x86-64 with NVIDIA CUDA.")
+endif()
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE Release CACHE STRING "Build configuration" FORCE)
+endif()
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_CUDA_STANDARD 20)
+set(CMAKE_CUDA_STANDARD_REQUIRED ON)
+find_package(CUDAToolkit REQUIRED)
+find_package(Threads REQUIRED)
+add_compile_definitions(STRATA_VERSION="${PROJECT_VERSION}")
+add_compile_options("$<$<COMPILE_LANGUAGE:CUDA>:--expt-relaxed-constexpr>")
+
+option(STRATA_BUILD_TESTS "Build the host tests for strata-dsv41" ON)
+if(STRATA_BUILD_TESTS)
+  enable_testing()
+endif()
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/backends/quant.cmake)
+strata_quant_layer()
+
+# ---- strata-dsv41: DeepSeek-V4.1-Flash-1214 CUDA + AVX2/AVX-512 engine (src/dsv41) ----
+add_subdirectory(src/dsv41 dsv41)

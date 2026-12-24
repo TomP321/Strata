@@ -1,0 +1,10 @@
+[Unit]
+Description=Strata - DeepSeek-V4.1-Flash-1214
+
+[Service]
+Type=simple
+WorkingDirectory=%h/Strata
+ExecStart=%h/Strata/terminal/strata serve
+UMask=0077
+TimeoutStopSec=90
+KillMode=mixed

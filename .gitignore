@@ -1,0 +1,149 @@
+# Ignore rules for a CUDA, CMake and Python project on Linux.
+# Weights, private data, binaries, runtime data, scratch and secrets stay out of the repository.
+# These rules are a convenience and do not replace a secrets check before publishing.
+
+# Build output
+/build/
+/build-*/
+/out/
+/dist/
+cmake-build-*/
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+install_manifest.txt
+CTestTestfile.cmake
+/Testing/
+/_deps/
+build.ninja
+rules.ninja
+.ninja_deps
+.ninja_log
+
+# Compiled objects, libraries and archives
+*.o
+*.a
+*.so
+*.so.*
+*.out
+*.elf
+*.gch
+*.pch
+*.gcda
+*.gcno
+*.whl
+*.tar
+*.tar.*
+*.tgz
+*.zip
+*.7z
+
+# CUDA build and profiling artifacts
+*.ptx
+*.cubin
+*.fatbin
+*.nsys-rep
+*.qdrep
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+*.egg
+/venv/
+/env/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+
+# Model weights and tensor dumps
+*.gguf
+*.safetensors
+*.bin
+*.pt
+*.pth
+*.ckpt
+*.onnx
+*.npy
+*.npz
+*.pkl
+*.h5
+*.part
+*.partial
+*.aria2
+/weights/
+/checkpoints/
+
+# Runtime data
+*.log
+*.jsonl
+*.pid
+*.sock
+*.sqlite
+*.sqlite3
+*.db
+core.[0-9]*
+vgcore.*
+perf.data
+perf.data.*
+/logs/
+/cache/
+/var/
+/sessions/
+
+# Private data, scratch and experiments
+/data/
+/private/
+/scratch/
+/tmp/
+/temp/
+/experiments/
+/results/
+/outputs/
+*.tmp
+*.bak
+*.orig
+*.rej
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Hidden directories hold editor state, tool state, caches and virtual environments.
+# Only .github is published. Add an exception below if another one must be tracked.
+.*/
+
+# Kept on purpose. No rule above may hide these.
+!/.github/
+!*.inc
+!*.json
+
+# Generated JSON that is never tracked
+compile_commands.json
+CMakeUserPresets.json
+
+# Secrets. This block stays last so it always wins.
+.env
+.env.*
+!.env.example
+.envrc
+.netrc
+.pypirc
+.git-credentials
+*.pem
+*.key
+*.p12
+*.pfx
+*.token
+id_rsa*
+id_ecdsa*
+id_ed25519*
+secrets.*
+credentials.*
+/secrets/
+
+# Local model directory and builds under engine/
+/models/
+/engine/build*/
+/terminal/models/

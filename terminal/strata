@@ -1,0 +1,9 @@
+#!/bin/sh
+# Use the interpreter that ran setup, including when strata is on PATH.
+set -eu
+here=$(dirname "$(readlink -f "$0")")
+if [ ! -x "$here/.venv/bin/python" ]; then
+  echo "strata: run ./setup.sh first." >&2
+  exit 1
+fi
+exec "$here/.venv/bin/python" -B "$here/strata.py" "$@"
