@@ -1294,20 +1294,20 @@ int serve(strata::ds4::Model& m, const std::string& eos_list, bool spec, float c
                 size_t sys = 0;
                 // The native reuse path also checks the entire token prefix and
                 // picture boundaries before restoring anything from memory.
-                if (from==0 && prefix_max>0 && m.marks_cap()>=2) {
-                    const auto it=std::find(r.ids.begin(),r.ids.end(),user_boundary);
-                    const size_t split=(size_t)(it-r.ids.begin());
-                    if (split>=prefix_min && split<=16384 && split+32<=total) {
-                        sys=split;
-                        rel.push_back((int64_t)sys);
+                if (from == 0 && prefix_max > 0 && m.marks_cap() >= 2) {
+                    const auto it = std::find(r.ids.begin(), r.ids.end(), user_boundary);
+                    const size_t split = (size_t) (it - r.ids.begin());
+                    if (split >= prefix_min && split <= 16384 && split + 32 <= total) {
+                        sys = split;
+                        rel.push_back((int64_t) sys);
                     }
                 }
                 // Permit a small edit at the end of the last user message.
-                rel.push_back((int64_t)(total-from)-16);
-                if (m.marks_inside((int)(total-from),rel)) {
-                    if (sys) r.shared=(long long)sys;
-                    asked.push_back((int64_t)total-16);
-                    std::fprintf(stderr,"ds4: inside prefill checkpoint %zu, shared %zu\n",total-16,sys);
+                rel.push_back((int64_t) (total - from) - 16);
+                if (m.marks_inside((int) (total - from), rel)) {
+                    if (sys) r.shared = (long long) sys;
+                    asked.push_back((int64_t) total - 16);
+                    std::fprintf(stderr, "ds4: inside prefill checkpoint %zu, shared %zu\n", total - 16, sys);
                 }
             }
 
@@ -1628,15 +1628,15 @@ int serve(strata::ds4::Model& m, const std::string& eos_list, bool spec, float c
                         d_acc, d_off, from);
             std::fflush(stdout);
         }
-        if (std::getenv("DS4_LOCAL_STATS") && produced>0) {
+        if (std::getenv("DS4_LOCAL_STATS") && produced > 0) {
             const auto& z = m.stats();
             const double n = static_cast<double>(produced);
             std::fprintf(stderr, "ds4 phases ms/out cpu=%.3f iq_pf=%.3f iq_gu=%.3f iq_down=%.3f iq_q=%.3f draft=%.3f verify=%.3f head=%.3f layers=%.3f fed=%.3f\n",
-               (z.cpu_ms-s_dec.cpu_ms)/n,(z.local_pf_ms-s_dec.local_pf_ms)/n,
-               (z.local_gu_ms-s_dec.local_gu_ms)/n,(z.local_down_ms-s_dec.local_down_ms)/n,
-               (z.local_q_ms-s_dec.local_q_ms)/n,
-               (z.draft_ms-s_dec.draft_ms)/n,(z.verify_ms-s_dec.verify_ms)/n,(z.head_ms-s_dec.head_ms)/n,
-               (z.layer_ms-s_dec.layer_ms)/n,(z.tokens-s_dec.tokens)/n);
+                (z.cpu_ms - s_dec.cpu_ms) / n, (z.local_pf_ms - s_dec.local_pf_ms) / n,
+                (z.local_gu_ms - s_dec.local_gu_ms) / n, (z.local_down_ms - s_dec.local_down_ms) / n,
+                (z.local_q_ms - s_dec.local_q_ms) / n,
+                (z.draft_ms - s_dec.draft_ms) / n, (z.verify_ms - s_dec.verify_ms) / n, (z.head_ms - s_dec.head_ms) / n,
+                (z.layer_ms - s_dec.layer_ms) / n, (z.tokens - s_dec.tokens) / n);
         }
         if (std::getenv("DS4_LOCAL_STATS")) std::fprintf(stderr, "ds4 telemetry %s\n", stat_text(t1, s_dec, io_dec, produced, d_off, d_acc).c_str());
         const auto& s = m.stats();

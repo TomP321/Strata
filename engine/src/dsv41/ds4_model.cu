@@ -2023,8 +2023,8 @@ struct Model::Impl {
         std::fflush(dump_s);
     }
 
-    // Optional single-sequence decode. The owner keeps the complete prefill matrices.
-    // Copies for decode consist of whole Q5_K rows, no change to products or reductions.
+    // DS4_LOCAL_DUO: 0 off (default), 7 split Q_B, O_A and O_B by whole Q5_K rows. The owner keeps all rows for prefill.
+    // DS4_LOCAL_DUO_MAP=1 reads mapped input. DS4_LOCAL_DUO_CHECK=1 compares each split with the full result once.
     struct DuoStream {
         cudaStream_t other = nullptr;
         cudaEvent_t ready = nullptr, sent = nullptr, back = nullptr, joined = nullptr;
@@ -2046,7 +2046,7 @@ struct Model::Impl {
             if (!u.other) continue;
             cudaSetDevice(devs[i].id);
             cudaStreamSynchronize(u.other);
-            for (auto ev : {u.ready,u.sent,u.back,u.joined}) if (ev) cudaEventDestroy(ev);
+            for (auto ev : {u.ready, u.sent, u.back, u.joined}) if (ev) cudaEventDestroy(ev);
             cudaStreamDestroy(u.other);
         }
     }
@@ -2058,14 +2058,14 @@ struct Model::Impl {
                   " fmt " + std::to_string(m.fmt) + " type " + std::to_string(m.K);
             return false;
         }
-        auto& dst = devs[1-di];
-        out = gg::view(m, n-nr, nr);
+        auto& dst = devs[1 - di];
+        out = gg::view(m, n - nr, nr);
         const size_t size = (size_t) nr * out.ld;
         std::vector<uint8_t> buffer(size);
         CK(cudaSetDevice(devs[di].id));
         CK(cudaMemcpy(buffer.data(), out.raw, size, cudaMemcpyDeviceToHost));
         uint8_t* copy = nullptr;
-        if (!dalloc(dst,copy,size,err,&dst.weights)) return false;
+        if (!dalloc(dst, copy, size, err, &dst.weights)) return false;
         CK(cudaMemcpy(copy,buffer.data(),size,cudaMemcpyHostToDevice));
         CK(cudaStreamSynchronize(nullptr));
         out.raw = copy;
@@ -2082,8 +2082,8 @@ struct Model::Impl {
         }
         int save_dev = 0;
         CK(cudaGetDevice(&save_dev));
-        duo_map = env_f("DS4_LOCAL_DUO_MAP",0) == 1;
-        duo_verify = env_f("DS4_LOCAL_DUO_CHECK",0) == 1;
+        duo_map = env_f("DS4_LOCAL_DUO_MAP", 0) == 1;
+        duo_verify = env_f("DS4_LOCAL_DUO_CHECK", 0) == 1;
         const int cap = 32768;
         for (int di = 0; di < 2; ++di) {
             auto& d = devs[di];
@@ -2092,8 +2092,8 @@ struct Model::Impl {
             CK(cudaStreamCreateWithFlags(&u.other,cudaStreamNonBlocking));
             for (auto e : {&u.ready,&u.sent,&u.back,&u.joined}) CK(cudaEventCreateWithFlags(e,cudaEventDisableTiming));
             if (!gg::prepare(u.other)) { err = "duo: scratch allocation failed"; return false; }
-            if (!hmap(u.host,cap,err) || !dalloc(d,u.x,8192,err) || !dalloc(d,u.y,cap,err) ||
-                (duo_verify && !dalloc(d,u.reference,cap,err))) return false;
+            if (!hmap(u.host, cap, err) || !dalloc(d, u.x, 8192, err) || !dalloc(d, u.y, cap, err) ||
+                (duo_verify && !dalloc(d, u.reference, cap, err))) return false;
         }
         for (int di = 0; di < 2; ++di) {
             if (duo_map) {
@@ -2103,28 +2103,28 @@ struct Model::Impl {
         }
         for (int il = 0; il < 40; ++il) {
             auto& l = L[il];
-            if (l.il != il || l.nm != 1 || l.mtp || l.dev != il/20 || l.ahn * g.hd != 32768 || l.ogn != 8) {
+            if (l.il != il || l.nm != 1 || l.mtp || l.dev != il / 20 || l.ahn * g.hd != 32768 || l.ogn != 8) {
                 err = "duo: expected two serial groups of 20 layers";
                 return false;
             }
             auto& v = duo_layer[il];
             if (mask & 1) {
-                if (!duo_copy(l.dev,l.wq_b,1280,32768,8192,v.q.suffix[0],err)) return false;
+                if (!duo_copy(l.dev, l.wq_b, 1280, 32768, 8192, v.q.suffix[0], err)) return false;
                 v.q.groups = 1;
             }
             if (mask & 2) {
-                for (int j=0;j<2;++j)
-                    if (!duo_copy(l.dev,l.wo_a[6+j],4096,1024,1024,v.a.suffix[j],err)) return false;
+                for (int j = 0; j < 2; ++j)
+                    if (!duo_copy(l.dev, l.wo_a[6 + j], 4096, 1024, 1024, v.a.suffix[j], err)) return false;
                 v.a.groups = 2;
             }
             if (mask & 4) {
-                if (!duo_copy(l.dev,l.wo_b,8192,5120,1280,v.b.suffix[0],err)) return false;
+                if (!duo_copy(l.dev, l.wo_b, 8192, 5120, 1280, v.b.suffix[0], err)) return false;
                 v.b.groups = 1;
             }
         }
         CK(cudaSetDevice(save_dev));
-        std::fprintf(stderr,"ds4: duo enabled mask=%d mapped=%d validation=%d, head=%d x %d type %d\n",
-                     mask,(int)duo_map,(int)duo_verify,devs[head_dev].head.n,devs[head_dev].head.k,devs[head_dev].head.K);
+        std::fprintf(stderr, "ds4: duo enabled mask=%d mapped=%d validation=%d, head=%d x %d type %d\n",
+                     mask, (int) duo_map, (int) duo_verify, devs[head_dev].head.n, devs[head_dev].head.k, devs[head_dev].head.K);
         duo_on = true;
         return true;
     }
@@ -2133,30 +2133,30 @@ struct Model::Impl {
     // so both staging buffers and events can be reused after every projection.
     bool duo_mv(int di, DuoMatrix& v, x3::MvJob* j, int nj, std::string& err) {
         Dev& d = devs[di];
-        if (!v.groups) return mv_n(d,j,nj,err);
+        if (!v.groups) return mv_n(d, j, nj, err);
         DuoStream& a = duo_stream[di];
-        DuoStream& b = duo_stream[1-di];
+        DuoStream& b = duo_stream[1 - di];
         const int nr = v.suffix[0].n * v.groups;
         const int nk = v.suffix[0].k * v.groups;
-        const int full = j[0].m->n*nj;
-        const float* src = j[nj-v.groups].xf;
+        const int full = j[0].m->n * nj;
+        const float* src = j[nj - v.groups].xf;
         float* dst = j[0].y + full - nr;
         CK(cudaEventRecord(a.ready,d.st));
         CK(cudaStreamWaitEvent(a.other,a.ready,0));
         CK(cudaMemcpyAsync(a.host,src,(size_t)nk*4,cudaMemcpyDeviceToHost,a.other));
         CK(cudaEventRecord(a.sent,a.other));
         if (nj == 1) {
-            const x3::Mat local = gg::view(*j[0].m,0,full-nr);
-            if (!mv(d,{job(local,j[0].xf,j[0].y,1,nk,full)},err)) return false;
-        } else if (!mv_n(d,j,nj-v.groups,err)) return false;
+            const x3::Mat local = gg::view(*j[0].m, 0, full - nr);
+            if (!mv(d, {job(local, j[0].xf, j[0].y, 1, nk, full)}, err)) return false;
+        } else if (!mv_n(d, j, nj - v.groups, err)) return false;
         CK(cudaSetDevice(devs[1-di].id));
         CK(cudaStreamWaitEvent(b.other,a.sent,0));
         if (!duo_map) CK(cudaMemcpyAsync(b.x,a.host,(size_t)nk*4,cudaMemcpyHostToDevice,b.other));
         const float* xp = duo_map ? a.mapped : b.x;
         x3::MvJob remote[2];
-        for (int i=0;i<v.groups;++i)
-            remote[i] = job(v.suffix[i],xp+i*v.suffix[i].k,b.y+i*v.suffix[i].n,1,nk,nr);
-        if (!gg::mv(remote,v.groups,b.other)) {
+        for (int i = 0; i < v.groups; ++i)
+            remote[i] = job(v.suffix[i], xp + i * v.suffix[i].k, b.y + i * v.suffix[i].n, 1, nk, nr);
+        if (!gg::mv(remote, v.groups, b.other)) {
             cudaSetDevice(d.id);
             err = "duo: remote GGUF matvec failed";
             return false;
@@ -2172,16 +2172,16 @@ struct Model::Impl {
             // Validate one complete real activation for each layer and projection.
             // No prompts or tensor values are logged.
             x3::MvJob base[8];
-            for (int i=0;i<nj;++i) {
-                base[i]=j[i];
-                base[i].y=a.reference+(j[i].y-j[0].y);
+            for (int i = 0; i < nj; ++i) {
+                base[i] = j[i];
+                base[i].y = a.reference + (j[i].y - j[0].y);
             }
-            if (!mv_n(d,base,nj,err)) return false;
+            if (!mv_n(d, base, nj, err)) return false;
             std::vector<float> r(full), t(full);
             CK(cudaStreamSynchronize(d.st));
             CK(cudaMemcpy(r.data(),a.reference,(size_t)full*4,cudaMemcpyDeviceToHost));
             CK(cudaMemcpy(t.data(),j[0].y,(size_t)full*4,cudaMemcpyDeviceToHost));
-            if (std::memcmp(r.data(),t.data(),(size_t)full*4)) {
+            if (std::memcmp(r.data(), t.data(), (size_t) full * 4)) {
                 err = "duo: output parity failure on device " + std::to_string(d.id);
                 return false;
             }
@@ -2189,7 +2189,7 @@ struct Model::Impl {
             duo_bits += full;
             ++duo_count;
             if (duo_count % 20 == 0)
-                std::fprintf(stderr,"ds4: duo verified %d projections, %lld FP32 values bit-identical\n",duo_count,duo_bits);
+                std::fprintf(stderr, "ds4: duo verified %d projections, %lld FP32 values bit-identical\n", duo_count, duo_bits);
         }
         return true;
     }
@@ -4047,7 +4047,7 @@ struct Model::Impl {
                     if (fl)   // (each part read unbuffered from its offset rounded down: a page more each)
                         cp->stage_stride = std::max(cp->stage_stride, flow_stride());
                     // More host read-ahead, same device ring, virtual slots and batch boundaries.
-                    const int factor = fl && env_f("DS4_LOCAL_STAGE_X2",0.0f)==1.0f ? 2 : 1;
+                    const int factor = fl && env_f("DS4_LOCAL_STAGE_X2", 0.0f) == 1.0f ? 2 : 1;
                     cp->S = cp->ring_n * factor;
                     if (fl) std::fprintf(stderr,"ds4: prefill CUDA%d stages=%d ring=%d stride=%zu\n",
                                          devs[di].id,cp->S,cp->ring_n,cp->stage_stride);
@@ -8896,7 +8896,7 @@ struct Model::Impl {
         }
         // Finer 32-row blocks for 16-row Q1_0 LUT kernels eliminate tail load imbalance across cores on 1-4 missed experts.
         // Limit this choice to CPU scheduling. Each dot product uses the same kernel and reduction order.
-        static const int iq_rows = env_f("DS4_LOCAL_CPU_ROWS",64.0f)==32.0f ? 32 : 64;
+        static const int iq_rows = env_f("DS4_LOCAL_CPU_ROWS", 64.0f) == 32.0f ? 32 : 64;
         const int RB_G = (fm.tg == gg::kTypeQ1_0) ? 32 : iq_rows;
         const int RB_D = (fm.td == gg::kTypeQ1_0) ? 32 : iq_rows;
         const int GB = (FFh + RB_G - 1) / RB_G, DB = (Eh + RB_D - 1) / RB_D;
@@ -9886,19 +9886,19 @@ struct Model::Impl {
                 l.rc_hist.push_back(std::move(cur));
                 while ((int) l.rc_hist.size() > recent_win) l.rc_hist.pop_front();
             }
-            static const bool priority = env_f("DS4_LOCAL_PRIORITY",0.0f) == 1.0f;
+            static const bool priority = env_f("DS4_LOCAL_PRIORITY", 0.0f) == 1.0f;
             if (priority && start_fills && l.cpu_hits.size() > 1) {
                 auto score = [&](int id) {
                     int r = 0;
                     for (const auto& hv : l.rc_hist)
-                        r += std::binary_search(hv.begin(),hv.end(),id) ? 1 : 0;
+                        r += std::binary_search(hv.begin(), hv.end(), id) ? 1 : 0;
                     return r;
                 };
-                std::stable_sort(l.cpu_hits.begin(),l.cpu_hits.end(),
-                    [&](int a,int b){return score(a)<score(b);});
+                std::stable_sort(l.cpu_hits.begin(), l.cpu_hits.end(),
+                    [&](int a, int b) { return score(a) < score(b); });
             }
             int started = 0;
-            for (size_t h = l.cpu_hits.size(); start_fills && h-- > 0 && started < recent_fills;) {   // (the latest first)
+            for (size_t h = l.cpu_hits.size(); start_fills && h-- > 0 && started < recent_fills;) {   // (with priority, the latest wins ties)
                 const int e = l.cpu_hits[h];
                 if (e < 0 || e >= l.n_exp || l.slot[(size_t) e] >= 0 || e == l.sw_in) continue;
                 bool has_empty = false;
@@ -13963,8 +13963,8 @@ struct Model::Impl {
                 const double db = (double) (c.io->direct_bytes() - c.io_d0) / 1e9;
                 const double bb = (double) (c.io->buffered_bytes() - c.io_b0) / 1e9;
                 const double fb = db + bb, rb = (double) c.it_ram * (double) L[0].blob / 1e9;   // (a member: its parts)
-                std::fprintf(stderr,"ds4: prefill CUDA%d wait for reuse %.3f ms, wait for data %.3f ms\n",
-                             devs[di].id,c.host_stage_ms,c.wait_read_ms);
+                std::fprintf(stderr, "ds4: prefill CUDA%d wait for reuse %.3f ms, wait for data %.3f ms\n",
+                             devs[di].id, c.host_stage_ms, c.wait_read_ms);
                 char lcs[160] = "";
                 if (c.lm)
                     std::snprintf(lcs, sizeof lcs, ", %llu again from the layer cache (layer-major, %d chunks, %.1f GB "
@@ -14591,7 +14591,7 @@ struct Model::Impl {
                 }
                 // Keep all writes to the KV ring and index keys above. If topk keeps every
                 // position, the original topk_kernel writes 0..n-1 without reading scores.
-                static const bool local_full_index = env_f("DS4_LOCAL_FULL_INDEX",0.0f) == 1.0f;
+                static const bool local_full_index = env_f("DS4_LOCAL_FULL_INDEX", 0.0f) == 1.0f;
                 const bool all_indices = local_full_index && wp.async && wp.nrow == 0 && !wp.par &&
                     !spec_win && !l.mtp && l.nm == 1 && g.nl == 40 && o.seqs == 1 &&
                     T == 1 && r0 == 0 && clen_max > 0 && lim.k[0] == clen_max &&
@@ -14903,13 +14903,13 @@ struct Model::Impl {
         fq.eps = g.eps;
         finish(d.qr, T, g.q_lora, g.q_lora, fq, s);
         dump_sub(d, "qr", l.il, p0, T, d.qr, (size_t) T * g.q_lora * 4);
-        const bool pair_now = duo_on && T==1 && nm==1 && mi==0 && wp.async && !wp.par &&
-                              wp.nrow==0 && !wp.vl && !spec_win && !l.mtp && l.il>=0 && l.il<40 && !dump_s_on(l.il);
+        const bool pair_now = duo_on && T == 1 && nm == 1 && mi == 0 && wp.async && !wp.par &&
+                              wp.nrow == 0 && !wp.vl && !spec_win && !l.mtp && l.il >= 0 && l.il < 40 && !dump_s_on(l.il);
         if (NHL > 0) {
             auto qjob = job(l.wq_b, d.qr, d.q, T, g.q_lora, HQ);
             if (pair_now) {
-                if (!duo_mv(l.dev,duo_layer[l.il].q,&qjob,1,err)) return false;
-            } else if (!mv(d,{qjob},err)) return false;
+                if (!duo_mv(l.dev, duo_layer[l.il].q, &qjob, 1, err)) return false;
+            } else if (!mv(d, {qjob}, err)) return false;
             Finish fr;
             fr.rd = g.rd;
             fr.pos = (int) p0;
@@ -14943,8 +14943,8 @@ struct Model::Impl {
             auto bjob = job(l.wo_b, d.oa, d.ao, T, (size_t) OG * g.o_lora, D);
             if (pair_now) {
                 auto& v = duo_layer[l.il];
-                if (!duo_mv(l.dev,v.a,j,OG,err) || !duo_mv(l.dev,v.b,&bjob,1,err)) return false;
-            } else if (!mv_n(d,j,OG,err) || !mv(d,{bjob},err)) return false;
+                if (!duo_mv(l.dev, v.a, j, OG, err) || !duo_mv(l.dev, v.b, &bjob, 1, err)) return false;
+            } else if (!mv_n(d, j, OG, err) || !mv(d, {bjob}, err)) return false;
         } else CK(cudaMemsetAsync(d.ao, 0, (size_t) T * D * sizeof(*d.ao), s));   // (no heads: nothing to add)
         dump_sub(d, "ao", l.il, p0, T, d.ao, (size_t) T * D * 4);
         if (nm > 1) allreduce(d.ao, T * D, ag, mi, ++d.ar_seq, d.xcnt, s);
@@ -14955,17 +14955,17 @@ struct Model::Impl {
         prof_mark(d, 1);
         // The router reads x, which uses the attention pre-mix. The FFN mix reads h
         // and writes separate buffers first consumed after the experts are reduced.
-        static const bool local_early_route = env_f("DS4_LOCAL_ROUTE_FIRST",0.0f) == 1.0f;
+        static const bool local_early_route = env_f("DS4_LOCAL_ROUTE_FIRST", 0.0f) == 1.0f;
         const bool early_route = local_early_route && T == 1 && wp.async && !wp.par && wp.nrow == 0 &&
             !l.mtp && !spec_win && nm == 1 && mi == 0 && g.nl == 40 && o.seqs == 1 &&
             !dump_s_on(l.il) && dump_l == nullptr && ahead_mode == 0;
         auto ffn_mix = [&]() {
 #if defined(STRATA_METAL)
-        hc_mix_split(d.h, l.hcf_fn, H * D, (2 + H) * H, T, g.eps, d.mix, l.hcf_scale, l.hcf_base, H,
-                     g.sinkhorn, g.hc_eps, d.f_pre, d.f_post, d.f_comb, s);
+            hc_mix_split(d.h, l.hcf_fn, H * D, (2 + H) * H, T, g.eps, d.mix, l.hcf_scale, l.hcf_base, H,
+                         g.sinkhorn, g.hc_eps, d.f_pre, d.f_post, d.f_comb, s);
 #else
-        hc_mix_split(d.h, l.hcf_fn, H * D, (2 + H) * H, T, g.eps, d.mix, d.hccnt, l.hcf_scale, l.hcf_base, H, g.sinkhorn, g.hc_eps,
-                     d.f_pre, d.f_post, d.f_comb, s);
+            hc_mix_split(d.h, l.hcf_fn, H * D, (2 + H) * H, T, g.eps, d.mix, d.hccnt, l.hcf_scale, l.hcf_base, H, g.sinkhorn, g.hc_eps,
+                         d.f_pre, d.f_post, d.f_comb, s);
 #endif
         };
         if (!early_route) ffn_mix();

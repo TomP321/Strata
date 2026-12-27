@@ -70,7 +70,7 @@ void dots(int type, const uint8_t* w, size_t rb, int n, const void* const* act, 
     }
     const CachedType c = cached_type(type);
     if (dbg()) std::fprintf(stderr, "ds4 cpu dots type %d n %d rows %d..%d nt %d\n", type, n, r0, r1, nt);
-    if ((nt >= 2 || (nt == 1 && type == 29 && r1-r0 >= 32 && (n==5120 || n==2304))) && c.dot_mt && c.dot_mt->fn) {
+    if ((nt >= 2 || (nt == 1 && type == 29 && r1 - r0 >= 32 && (n == 5120 || n == 2304))) && c.dot_mt && c.dot_mt->fn) {
         c.dot_mt->fn(n, w, rb, act, nt, out, r0, r1, 1.0f);
         return;
     }
