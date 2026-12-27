@@ -2,7 +2,9 @@
 
 [Italiano](docs/lang/OPTMIZATION.it.md) · [Run config](terminal/recipe/deepseek-1214.json) · [OpenCode results](docs/LESSONS.md) · [OrcaRouter](docs/ORCAROUTER.md)
 
-On an edited 8,236-token prompt we saved **27.275 seconds** by reading only the last 60 tokens.
+[Hardware](#what-we-ran) · [Decode](#where-one-token-spent-its-time) · [Experts](#getting-the-experts-ready) · [CPU](#starting-cpu-work-earlier) · [GPUs](#sharing-the-attention-projections) · [NVMe](#keeping-engram-reads-off-the-critical-path) · [Results](#what-changed-in-short-decode-tests) · [Prefill](#reading-a-new-prompt) · [Resume](#resuming-a-coding-session) · [Checks](#checking-a-change)
+
+On our deployed **GSQ-RCO** build we saved **27.275 seconds** on an edited 8,236-token prompt by reading only the last 60 tokens.
 On five longer OpenCode jobs Strata generated **82,506 tokens in 4,351.90 seconds**, or **18.96 tokens/s**.
 These measure different parts of a coding session. If the editor seems to start over after an interrupt,
 [check the prefix first](#resuming-a-coding-session). If each new token arrives slowly, start with the
@@ -161,14 +163,13 @@ the previous settings. Each rate divides total generated tokens by total decode 
 | Coding profile, up to 28 recent experts | 1,803 | 103.6831 | 17.39 | 17.64 |
 | AVX2 rows | 1,898 | 105.4463 | 18.00 | 17.96 |
 | Wait at the sum | 1,850 | 97.7449 | 18.93 | 18.81 |
-| NVMe latency setting | 1,849 | 96.1822 | 19.22 | 19.32 |
+| NVMe latency setting (local service only) | 1,849 | 96.1822 | 19.22 | 19.32 |
 | BF16 router, earlier routing and direct indices | 1,840 | 93.5571 | 19.67 | 19.80 |
 | Split the three projections and adjust the reserve | 1,871 | 97.1637 | 19.26 | 19.997 |
 
 The last Python pair generated 1,046 tokens in 52.308 s, just under 20 tokens/s. We kept the split
 for Python and OpenCode. It cost throughput on the four-prompt mix. Two short OpenCode turns went
-from 346 tokens at 18.14 tok/s
-to 743 at 18.61 tok/s. Output lengths and expert choices varied. Each case ran once, the NVMe change
+from 346 tokens at 18.14 tok/s to 743 at 18.61 tok/s. Output lengths and expert choices varied. Each case ran once, the NVMe change
 used a warm server, and some rows changed several settings together. Use these results to pick a
 comparison to repeat. The [five longer jobs](docs/LESSONS.md#7-report-rates-with-the-counts-behind-them)
 give a better picture of sustained decode.

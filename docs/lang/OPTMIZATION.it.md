@@ -2,7 +2,9 @@
 
 [English](../../OPTMIZATION.md) · [Configurazione](../../terminal/recipe/deepseek-1214.json) · [Risultati con OpenCode](LEZIONI.it.md) · [OrcaRouter](ORCAROUTER.it.md)
 
-Dopo una modifica a un prompt di 8.236 token abbiamo risparmiato **27,275 secondi** rileggendo solo
+[Hardware](#la-macchina-di-prova) · [Decode](#quanto-costa-un-token) · [Esperti](#dove-tenere-gli-esperti) · [CPU](#come-far-partire-prima-la-cpu) · [GPU](#come-dividere-le-proiezioni-di-attenzione) · [NVMe](#come-ridurre-le-attese-per-engram) · [Risultati](#i-risultati-delle-prove-brevi-di-decode) · [Prefill](#come-leggere-un-prompt-nuovo) · [Ripresa](#come-riprendere-una-sessione) · [Verifiche](#come-verificare-una-modifica)
+
+Sulla macchina di prova con **GSQ-RCO**, dopo una modifica a un prompt di 8.236 token abbiamo risparmiato **27,275 secondi** rileggendo solo
 gli ultimi 60 token. Su cinque compiti lunghi in OpenCode Strata ha generato **82.506 token in
 4.351,90 secondi**, in media **18,96 token/s**. Le due misure descrivono momenti diversi di una
 sessione di programmazione. Se dopo un'interruzione l'editor sembra ripartire da zero, conviene
@@ -175,7 +177,7 @@ insieme di prove dividiamo i token generati per il tempo totale di decode.
 | Profilo per il codice, fino a 28 esperti recenti | 1.803 | 103,6831 | 17,39 | 17,64 |
 | Righe AVX2 | 1.898 | 105,4463 | 18,00 | 17,96 |
 | Attesa alla somma | 1.850 | 97,7449 | 18,93 | 18,81 |
-| Tolleranza alla latenza dell'NVMe | 1.849 | 96,1822 | 19,22 | 19,32 |
+| Latenza dell'NVMe (solo servizio locale) | 1.849 | 96,1822 | 19,22 | 19,32 |
 | Router BF16, routing anticipato e indici diretti | 1.840 | 93,5571 | 19,67 | 19,80 |
 | Suddivisione delle tre proiezioni e modifica della riserva | 1.871 | 97,1637 | 19,26 | 19,997 |
 

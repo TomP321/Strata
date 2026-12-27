@@ -23,13 +23,12 @@
 
 <p align="center"><sub><b>English</b> · <a href="docs/lang/README.it.md">Italiano</a></sub></p>
 
-**One model, on two 16 GiB graphics cards.** This is an independent build of [Strata](https://github.com/Niko1221/Strata)
-for DeepSeek-V4.1-Flash-1214. The Terminal uses the original Engram tables and reads pictures on the first card.
+**One model, on two 16 GiB graphics cards.** Chat with DeepSeek-V4.1-Flash-1214 or use it with your favorite coding tools. The Terminal in this independent build of [Strata](https://github.com/Niko1221/Strata) uses the original Engram tables and reads pictures on the first card.
 
 ## Models
 
-<details open>
-<summary><img src="docs/media/models/deepseek.svg" width="22" alt="" align="middle"> &nbsp;<b>DeepSeek-V4.1-Flash-1214</b></summary>
+<details>
+<summary><img src="docs/media/models/deepseek.svg" width="22" alt="" align="middle"> &nbsp;<b>DeepSeek-V4.1-Flash-1214</b> · GSQ-RCO IQ2_XXS</summary>
 
 | Provider | Files | Size |
 | --- | --- | ---: |
@@ -44,14 +43,15 @@ for reasoning and the answer together, within the space left by the prompt. Reas
 
 </details>
 
-<details open>
-<summary><img src="docs/media/models/deepseek.svg" width="22" alt="" align="middle"> &nbsp;<b>DeepSeek-V4.1-Flash-1214 Abliterated</b> · OrcaRouter</summary>
+<details>
+<summary><img src="docs/media/models/deepseek.svg" width="22" alt="" align="middle"> &nbsp;<b>DeepSeek-V4.1-Flash-1214 Abliterated</b> · OrcaRouter Mix-128G · local build</summary>
+
+The Terminal in this checkout runs GSQ-RCO only. We used a separate local build for Mix-128G.
 
 **Mix-128G** takes **210.05 GiB** for five GGUF files and its BF16 projector. The second file holds
 the IQ4_NL Engram table. The routed experts average 1.59 bits per weight. The shared experts use Q5_K.
 
-The [Mix-128G guide](docs/ORCAROUTER.md) covers the files, all 40 layers and the two-card CUDA checks
-on a separate local build. The install commands below use the GSQ-RCO recipe.
+The [Mix-128G guide](docs/ORCAROUTER.md) covers the files, all 40 layers and the two-card CUDA checks.
 
 [Model card](https://huggingface.co/orcarouter/DeepSeek-V4.1-Flash-1214-abliterated-GGUF) · [File checksums](docs/orcarouter-mix-128g.sha256)
 
@@ -111,7 +111,7 @@ To start the server on demand with just **`strata-chat`**, see [Starting from th
 ## Tools
 
 Use **OpenCode** or another OpenAI-compatible client with `http://127.0.0.1:8080/v1`.
-The server lists one model, `deepseek-v4.1-flash-gsq-rco-iq2_xxs`. [Connect a coding tool](docs/INSTALL.md#connect-a-coding-tool).
+The Terminal lists one model, `deepseek-v4.1-flash-gsq-rco-iq2_xxs`. [Connect a coding tool](docs/INSTALL.md#connect-a-coding-tool).
 
 ## Help
 

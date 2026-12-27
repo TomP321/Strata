@@ -18,9 +18,9 @@ The six files total **225,543,491,520 bytes** (210.05 GiB), including vision.
 
 | Files | Contents | Size |
 | --- | --- | ---: |
-| `Mix-128G/` parts 1, 3, 4 and 5 | Tokenizer, chat template and main weights | 113.976 GB |
-| `Mix-128G/` part 2 | IQ4_NL Engram table for layers 1 and 14 | 110.595 GB |
-| `mmproj-DeepSeek-V4.1-Flash-1214-abliterated-BF16.gguf` | Vision projector | 0.972 GB |
+| `Mix-128G/` parts 1, 3, 4 and 5 | Tokenizer, chat template and main weights | 106.148 GiB |
+| `Mix-128G/` part 2 | IQ4_NL Engram table for layers 1 and 14 | 103.000 GiB |
+| `mmproj-DeepSeek-V4.1-Flash-1214-abliterated-BF16.gguf` | Vision projector | 0.905 GiB |
 
 Keep all five parts together. The engine reads the Engram rows it needs from part 2 on the NVMe drive.
 There is no separate safetensors download. Use OrcaRouter's projector and the chat template from part 1.

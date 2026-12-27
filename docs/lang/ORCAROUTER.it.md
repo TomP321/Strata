@@ -18,9 +18,9 @@ I sei file occupano **225.543.491.520 byte** (210,05 GiB), visione compresa.
 
 | File | Contenuto | Spazio |
 | --- | --- | ---: |
-| `Mix-128G/`, parti 1, 3, 4 e 5 | Tokenizer, template della chat e pesi principali | 113,976 GB |
-| `Mix-128G/`, parte 2 | Tabella Engram IQ4_NL per i layer 1 e 14 | 110,595 GB |
-| `mmproj-DeepSeek-V4.1-Flash-1214-abliterated-BF16.gguf` | Proiettore per le immagini | 0,972 GB |
+| `Mix-128G/`, parti 1, 3, 4 e 5 | Tokenizer, template della chat e pesi principali | 106,148 GiB |
+| `Mix-128G/`, parte 2 | Tabella Engram IQ4_NL per i layer 1 e 14 | 103,000 GiB |
+| `mmproj-DeepSeek-V4.1-Flash-1214-abliterated-BF16.gguf` | Proiettore per le immagini | 0,905 GiB |
 
 Tieni insieme le cinque parti. Il motore legge le righe Engram che servono dalla parte 2 sul disco NVMe.
 Non occorrono file safetensors separati. Usa il proiettore di OrcaRouter e il template della chat della
