@@ -73,6 +73,8 @@ calcola i primi tre quarti delle righe. Tutti i 3.686.400 valori in uscita coinc
 quelli calcolati su una sola scheda. La prova verifica la ripartizione del lavoro. Per misurare la velocità
 di generazione e la qualità delle risposte servono prove separate.
 
+[Come abbiamo diviso le righe e verificato il risultato](OPTMIZATION.it.md#come-dividere-le-proiezioni-di-attenzione)
+
 ## Quanto cambia con la quantizzazione
 
 Le [misure di OrcaRouter](https://huggingface.co/orcarouter/DeepSeek-V4.1-Flash-1214-abliterated-GGUF)

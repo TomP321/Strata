@@ -70,6 +70,8 @@ the first three quarters of the rows. All 3,686,400 output values matched the co
 calculations bit for bit. This checks how the work is split. Generation speed and answer quality
 need separate tests.
 
+[How we split the rows and checked the result](../OPTMIZATION.md#sharing-the-attention-projections)
+
 ## How much changes with quantization
 
 [OrcaRouter's measurements](https://huggingface.co/orcarouter/DeepSeek-V4.1-Flash-1214-abliterated-GGUF)

@@ -68,6 +68,8 @@ Puoi anche [avviare tutto con strata-chat](../INSTALL.md#start-with-strata-chat)
 ## Hardware
 
 La macchina di prova monta un Threadripper 1920X, 128 GiB di RAM, un NVMe da 512 GB e due RTX 4060 Ti da 16 GiB.
+Leggi [come abbiamo ottimizzato il motore](OPTMIZATION.it.md) per questa configurazione.
+
 Sul prossimo sistema, con un solo Xeon E5-2680 v4, distribuisci i 128 GB di DDR4-2133 su quattro canali e usa due
 slot collegati alla CPU ad almeno ×8 ciascuno. Parti da 12 thread e confrontali con 14 a parità di carico.
 La [guida allo Xeon](../XEON_E5_2680_V4.md) spiega come controllare i collegamenti e la topologia NUMA.

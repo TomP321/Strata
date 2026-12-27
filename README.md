@@ -105,7 +105,7 @@ To start the server on demand with just **`strata-chat`**, see [Starting from th
 | Hardware | Guide |
 | --- | --- |
 | **2 × NVIDIA GeForce RTX 4060 Ti 16 GiB** · Linux · CUDA | [Install](docs/INSTALL.md) |
-| **AMD Ryzen Threadripper 1920X** · 128 GiB RAM · 512 GB NVMe | [What we measured](docs/LESSONS.md) |
+| **AMD Ryzen Threadripper 1920X** · 128 GiB RAM · 512 GB NVMe | [How we tuned it](OPTMIZATION.md) · [What we measured](docs/LESSONS.md) |
 | **1 × Intel Xeon E5-2680 v4** · 128 GB DDR4-2133 · same two cards | [How to set it up](docs/XEON_E5_2680_V4.md) · untested |
 
 ## Tools
