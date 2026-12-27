@@ -16,7 +16,7 @@
 <p align="center"><sub><a href="../../README.md">English</a> · <b>Italiano</b></sub></p>
 
 **Un modello su due schede da 16 GiB.** Questa versione indipendente di [Strata](https://github.com/Niko1221/Strata)
-esegue DeepSeek-V4.1-Flash-1214. Usa gli Engram originali e legge le immagini sulla prima GPU.
+esegue DeepSeek-V4.1-Flash-1214. Il Terminale usa gli Engram originali e legge le immagini sulla prima GPU.
 
 ## Modello
 
@@ -30,6 +30,17 @@ In tutto sono 342,85 GB. Una sessione, 1.048.576 token di contesto e fino a 393.
 e risposta, entro lo spazio lasciato dal prompt. Ragionamento **Max**, MTP spento.
 
 [La ricetta](../../terminal/recipe/deepseek-1214.json) · [I 40 layer](../../terminal/recipe/layers.csv) · [File e impronte SHA-256](../../terminal/recipe/weights.json)
+
+### DeepSeek-V4.1-Flash-1214 Abliterated · OrcaRouter
+
+**Mix-128G** occupa **210,05 GiB** per cinque file GGUF e il suo proiettore BF16. Il secondo file contiene
+la tabella Engram IQ4_NL. Gli esperti instradati usano in media 1,59 bit per peso. Gli esperti condivisi
+usano Q5_K.
+
+La [guida a Mix-128G](ORCAROUTER.it.md) descrive i file, i 40 layer e le verifiche CUDA sulle due schede
+con una build locale separata. I comandi di installazione qui sotto usano la ricetta GSQ-RCO.
+
+[Scheda del modello](https://huggingface.co/orcarouter/DeepSeek-V4.1-Flash-1214-abliterated-GGUF) · [Impronte SHA-256](../orcarouter-mix-128g.sha256)
 
 ## Installazione
 

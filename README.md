@@ -24,7 +24,7 @@
 <p align="center"><sub><b>English</b> · <a href="docs/lang/README.it.md">Italiano</a></sub></p>
 
 **One model, on two 16 GiB graphics cards.** This is an independent build of [Strata](https://github.com/Niko1221/Strata)
-for DeepSeek-V4.1-Flash-1214. It uses the original Engram tables and reads pictures on the first card.
+for DeepSeek-V4.1-Flash-1214. The Terminal uses the original Engram tables and reads pictures on the first card.
 
 ## Models
 
@@ -41,6 +41,19 @@ for DeepSeek-V4.1-Flash-1214. It uses the original Engram tables and reads pictu
 for reasoning and the answer together, within the space left by the prompt. Reasoning starts at **Max**. Drafting is off.
 
 [Model card](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214) · [GSQ-RCO GGUF](https://huggingface.co/ISTA-DASLab/DeepSeek-V4.1-Flash-1214-GSQ-RCO-GGUF) · [How the model is set up](docs/DEEPSEEK41.md) · [All 40 layers](terminal/recipe/layers.csv)
+
+</details>
+
+<details open>
+<summary><img src="docs/media/models/deepseek.svg" width="22" alt="" align="middle"> &nbsp;<b>DeepSeek-V4.1-Flash-1214 Abliterated</b> · OrcaRouter</summary>
+
+**Mix-128G** takes **210.05 GiB** for five GGUF files and its BF16 projector. The second file holds
+the IQ4_NL Engram table. The routed experts average 1.59 bits per weight. The shared experts use Q5_K.
+
+The [Mix-128G guide](docs/ORCAROUTER.md) covers the files, all 40 layers and the two-card CUDA checks
+on a separate local build. The install commands below use the GSQ-RCO recipe.
+
+[Model card](https://huggingface.co/orcarouter/DeepSeek-V4.1-Flash-1214-abliterated-GGUF) · [File checksums](docs/orcarouter-mix-128g.sha256)
 
 </details>
 

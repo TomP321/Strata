@@ -3,6 +3,9 @@
 Run `terminal/strata serve` to start this model. The same [run config](../terminal/recipe/deepseek-1214.json)
 is used every time. The server listens on `127.0.0.1:8080` and takes one request at a time.
 
+This page describes GSQ-RCO IQ2_XXS. For the other set of weights, see
+[OrcaRouter's DeepSeek-V4.1-Flash-1214 Abliterated](ORCAROUTER.md).
+
 ## What to download
 
 [The file list](../terminal/recipe/weights.json) pins the five GSQ-RCO IQ2_XXS shards and the BF16 projector

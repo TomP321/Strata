@@ -3,6 +3,9 @@
 This build runs DeepSeek-V4.1-Flash-1214 on two 16 GiB RTX 4060 Ti cards. If your model is already on an NVMe
 drive, leave it there. Strata reads it in place.
 
+These commands install the GSQ-RCO IQ2_XXS recipe. If you have the abliterated GGUF files, read the
+[OrcaRouter notes](ORCAROUTER.md) before downloading any Engram files.
+
 ## What you need
 
 - Linux x86-64, an AVX2 CPU, 128 GiB of RAM and two NVIDIA RTX 4060 Ti 16 GiB cards visible as CUDA 0 and 1.
