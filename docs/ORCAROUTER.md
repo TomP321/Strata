@@ -11,13 +11,13 @@ depend on the prompt, the template and the weights.
 
 [Request access](https://huggingface.co/orcarouter/DeepSeek-V4.1-Flash-1214-abliterated-GGUF)
 and follow the [installation guide](INSTALL.md#put-the-files-together). The [file list](../terminal/recipe/weights.json)
-pins the download revision, length and SHA-256 of every file. The nine files take **332,882,437,320 bytes**
-(310.02 GiB) on disk.
+pins the download revision, length and SHA-256 of every file. The nine files take **333,841,280,392 bytes**
+(310.91 GiB) on disk.
 
 | Files | Contents | Size |
 | --- | --- | ---: |
 | Parts 1, 3, 4 and 5 | Tokenizer, chat template and main weights | 106.148 GiB |
-| Selected Mix-256G matrices | 40 shared experts and 341 routed experts | 5.918 GiB |
+| Selected Mix-256G matrices | 40 shared experts and 392 routed experts | 6.811 GiB |
 | [DeepSeek layers 1 and 14](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214) | Original MXFP8 Engram tables | 189.127 GiB |
 | OrcaRouter BF16 projector | Vision | 0.905 GiB |
 | [ISTA-DASLab DSpark](https://huggingface.co/ISTA-DASLab/DeepSeek-V4.1-Flash-1214-GSQ-RCO-GGUF#speculative-decoding) | MXFP4 draft predictor | 7.922 GiB |
@@ -52,7 +52,7 @@ share up to 393,216 tokens within the space left by the prompt. Prefill runs in 
 ## Which experts run
 
 Each of the 40 layers has 384 routed experts. The router selects six per token. One shared expert also runs.
-The first table covers the 15,019 routed experts that keep their Mix-128G weights. We read the types
+The first table covers the 14,968 routed experts that keep their Mix-128G weights. We read the types
 from the GGUF headers. Layer numbers start at zero.
 
 | Routed gate and up | Routed down | Layers | Count |
@@ -65,12 +65,12 @@ from the GGUF headers. Layer numbers start at zero.
 
 The [selected IDs](../terminal/recipe/layers.csv) use the following Mix-256G weights.
 The [range list](../terminal/recipe/experts-256g.csv) records a file part, offset, length, type and SHA-256
-for each matrix. It takes 1,143 reads to collect the gate, up and down matrices for 381 experts.
+for each matrix. It takes 1,296 reads to collect the gate, up and down matrices for 432 experts.
 
 | Selected gate and up | Selected down | Experts |
 | --- | --- | ---: |
 | IQ3_XXS | IQ3_XXS | 97 |
-| MXFP4 | MXFP4 | 70 |
+| MXFP4 | MXFP4 | 121 |
 | IQ3_XXS | MXFP4 | 51 |
 | IQ3_XXS | IQ3_S | 46 |
 | IQ2_S | IQ3_XXS | 45 |

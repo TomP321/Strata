@@ -18,7 +18,7 @@ in cui si sommano i sei contributi.
 
 Per **tutti i 40 esperti condivisi** abbiamo preso gate, up e down da Mix-256G. Le tre matrici erano
 Q5_K e ora usano Q6_K, Q8_0 e Q6_K. Dalla stessa revisione di OrcaRouter abbiamo preso anche le tre
-matrici di **341 esperti instradati**. Gli altri 15.019 conservano i pesi di Mix-128G.
+matrici di **392 esperti instradati**. Gli altri 14.968 conservano i pesi di Mix-128G.
 
 1. Per i primi 320 ID abbiamo registrato le scelte del router su richieste in italiano da OpenCode
    e su codice. I campioni riguardavano Django, FastAPI, TensorFlow, PyTorch, Python, controllo
@@ -35,21 +35,27 @@ matrici di **341 esperti instradati**. Gli altri 15.019 conservano i pesi di Mix
    un LLM, un’altra architettura e un calcolo numerico di controllo. Nove terne usavano PyTorch e tre
    TensorFlow. Abbiamo tenuto 11 ID con una frequenza media più alta nel codice dei modelli in almeno
    otto terne e una differenza media positiva sia nelle terne pari sia in quelle dispari.
+5. Abbiamo registrato due revisioni locali di codice Python con OpenCode. Tra gli ID ancora in Mix-128G
+   abbiamo considerato quelli con tutte e tre le matrici in MXFP4 in Mix-256G. Per ogni revisione abbiamo
+   misurato quante volte il router sceglieva ciascun ID, in percentuale sulle posizioni nuove in ingresso
+   e su quelle accettate in generazione. Abbiamo tenuto gli ID che raggiungevano il 10% in generazione
+   in entrambe le revisioni o il 10% nella media delle due fasi in entrambe. Sono 51 ID nei layer 24–30
+   e 32. Abbiamo copiato le 153 matrici direttamente da Mix-256G.
 
 Le domande di sviluppo coprono pre-training, post-training, fine-tuning, implementazione e inferenza.
 La frequenza ci dice dove il modello usa un peso. Da sola non permette di stimare quanto cambi la
-qualità delle risposte. La [mappa](../lang/ESPERTI.it.md) indica i due campioni. Uno stesso ID può
+qualità delle risposte. La [mappa](../lang/ESPERTI.it.md) indica i tre gruppi. Uno stesso ID può
 intervenire su argomenti diversi.
 
 ## Come teniamo i pesi selezionati sulle schede
 
-Il [Terminale](../../terminal/tools/strata_weights.py) legge 1.143 intervalli di byte, tre per esperto.
-Controlla lo SHA-256 di ogni matrice e quello del file completo da 6.354.878.784 byte. Un download
+Il [Terminale](../../terminal/tools/strata_weights.py) legge 1.296 intervalli di byte, tre per esperto.
+Controlla lo SHA-256 di ogni matrice e quello del file completo da 7.313.721.856 byte. Un download
 interrotto può riprendere da una singola matrice. Il [motore](../../engine/src/dsv41/ds4_direct_gguf.cpp)
 verifica l’origine, la struttura e l’impronta del file prima di usarlo. Le quattro parti GGUF sul disco
 restano intatte.
 
-Il motore mantiene **165 esperti instradati fissi su CUDA 0 e 176 su CUDA 1**. Li esclude dalla rotazione
+Il motore mantiene **165 esperti instradati fissi su CUDA 0 e 227 su CUDA 1**. Li esclude dalla rotazione
 della cache e dallo spazio di lavoro del prefill. I kernel CUDA usano i formati di pesi e attivazioni
 previsti per ogni matrice. La [tabella dei layer](../../terminal/recipe/layers.csv) riporta i tre formati.
 
@@ -159,9 +165,10 @@ Queste verifiche riguardano i singoli kernel.
 Nella [prova di interruzione con immagini](../../terminal/tools/check_resume.py) abbiamo chiuso lo
 stream dopo otto frammenti. Con la stessa immagine e una modifica in coda, il server ha riutilizzato
 1.510 token su 1.526 e letto gli ultimi 16 in 858,9 ms. Cambiando l’immagine ha riletto tutti i 1.526
-token in 10.998 ms. Sono due letture sulla [macchina di sviluppo](../hardware/README.it.md).
-La prova chiede il colore con il ragionamento disattivato per queste richieste. Il livello predefinito
-del server resta Max.
+token in 10.998 ms. Abbiamo misurato questi tempi sulla [macchina di sviluppo](../hardware/README.it.md)
+prima di cambiare i 51 esperti. Abbiamo ripetuto la prova con 392 esperti instradati di Mix-256G.
+Il server ha riutilizzato 1.510 token con la stessa immagine e nessuno con quella nuova. La prova chiede
+il colore con il ragionamento disattivato. Il livello predefinito del server resta Max.
 
 Per verificare la mappa esegui `python3 terminal/tools/strata_experts.py --check`. La
 [guida ai controlli](../INSTALL.md#troubleshooting) copre i kernel CPU e CUDA, il download, il server

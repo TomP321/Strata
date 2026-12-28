@@ -16,16 +16,20 @@ Choose a layer and enter an ID. Select **Changed IDs only** to keep just the gre
 **Shared** shows the matrices used on every token. The address ends in the layer and ID, for example
 `#L7/337`. The table below works directly on GitHub.
 
-## AI and security samples
+## How to read the markers
 
 The **blue diamonds** mark 11 IDs selected from AI development questions and Python code.
 The **purple dots** mark 10 from questions on recognizing threats and protecting systems.
-These 21 IDs are included in the 341 green marks. A sample tells us where an ID came up often.
-The same expert can help with other tasks.
+The **brown squares** mark 51 from two Python code reviews. All 51 use MXFP4 for gate, up and down.
+For example, **L25/293** used IQ1_S, IQ1_S and IQ2_XXS. Ten of the 51 had an IQ2_XXS down matrix.
+
+These 72 IDs are part of the 392 selected experts. The [samples](optimizations/README.md#choosing-the-experts)
+tell us where we saw an ID often. The same expert can help with other tasks.
 
 <!-- groups -->
 - **AI · 11** L9/150, L14/256, L26/63, L27/363, L28/352, L30/2, L32/221, L33/198, L33/306, L34/65, L35/215.
 - **SEC · 10** L6/309, L16/26, L17/146, L21/304, L22/288, L24/140, L25/362, L33/207, L33/228, L34/287.
+- **Code · 51** L24/2, L24/183, L24/225, L24/237, L24/262, L24/367, L25/111, L25/211, L25/288, L25/293, L26/37, L26/93, L26/204, L26/206, L26/228, L26/309, L26/333, L27/3, L27/101, L27/148, L27/250, L27/285, L27/362, L27/368, L28/141, L28/249, L28/262, L28/296, L28/330, L28/334, L29/116, L29/160, L29/171, L29/258, L29/308, L29/318, L29/347, L29/376, L30/48, L30/95, L30/112, L30/209, L30/233, L30/355, L32/19, L32/29, L32/90, L32/234, L32/303, L32/309, L32/325.
 <!-- /groups -->
 
 ## Formats by layer
@@ -65,15 +69,15 @@ three matrices. Only the listed IDs use the Mix-256G column. All other IDs keep 
 | 1 | 21 | IQ1_M / IQ1_M / IQ1_S | IQ3_XXS / IQ3_XXS / IQ3_S | 4, 15, 62, 89, 151, 177, 208, 211, 251, 304, 327, 366, 367 |
 | 1 | 22 | IQ1_S × 3 | IQ3_XXS / IQ3_XXS / IQ3_S | 52, 121, 131, 158, 277, 288, 342, 373, 377 |
 | 1 | 23 | IQ1_S × 3 | IQ3_S / IQ3_S / MXFP4 | 60, 81, 97, 152, 171, 205, 358, 373 |
-| 1 | 24 | IQ1_S × 3 | MXFP4 × 3 | 10, 12, 47, 57, 138, 139, 140, 176, 326, 332, 383 |
-| 1 | 25 | IQ1_S / IQ1_S / IQ2_XXS | MXFP4 × 3 | 7, 45, 67, 231, 260, 321, 323, 347, 359, 362 |
-| 1 | 26 | IQ1_S / IQ1_S / IQ1_M | MXFP4 × 3 | 63, 116, 134, 136, 262, 265, 276, 341 |
-| 1 | 27 | IQ1_S × 3 | MXFP4 × 3 | 69, 77, 89, 105, 264, 363 |
-| 1 | 28 | IQ1_M / IQ1_M / IQ2_XXS | MXFP4 × 3 | 11, 38, 44, 101, 175, 181, 213, 332, 348, 352, 367 |
-| 1 | 29 | IQ1_S × 3 | MXFP4 × 3 | 9, 55, 72, 75, 103, 187, 225, 289 |
-| 1 | 30 | IQ1_S / IQ1_S / IQ1_M | MXFP4 × 3 | 2, 99, 110, 137, 161, 171, 263, 356, 379 |
+| 1 | 24 | IQ1_S × 3 | MXFP4 × 3 | 2, 10, 12, 47, 57, 138, 139, 140, 176, 183, 225, 237, 262, 326, 332, 367, 383 |
+| 1 | 25 | IQ1_S / IQ1_S / IQ2_XXS | MXFP4 × 3 | 7, 45, 67, 111, 211, 231, 260, 288, 293, 321, 323, 347, 359, 362 |
+| 1 | 26 | IQ1_S / IQ1_S / IQ1_M | MXFP4 × 3 | 37, 63, 93, 116, 134, 136, 204, 206, 228, 262, 265, 276, 309, 333, 341 |
+| 1 | 27 | IQ1_S × 3 | MXFP4 × 3 | 3, 69, 77, 89, 101, 105, 148, 250, 264, 285, 362, 363, 368 |
+| 1 | 28 | IQ1_M / IQ1_M / IQ2_XXS | MXFP4 × 3 | 11, 38, 44, 101, 141, 175, 181, 213, 249, 262, 296, 330, 332, 334, 348, 352, 367 |
+| 1 | 29 | IQ1_S × 3 | MXFP4 × 3 | 9, 55, 72, 75, 103, 116, 160, 171, 187, 225, 258, 289, 308, 318, 347, 376 |
+| 1 | 30 | IQ1_S / IQ1_S / IQ1_M | MXFP4 × 3 | 2, 48, 95, 99, 110, 112, 137, 161, 171, 209, 233, 263, 355, 356, 379 |
 | 1 | 31 | IQ1_M / IQ1_M / IQ1_S | IQ3_XXS / IQ3_XXS / MXFP4 | 19, 40, 52, 88, 141, 229, 276, 287, 312, 360, 372, 376 |
-| 1 | 32 | IQ1_S × 3 | MXFP4 × 3 | 56, 122, 193, 201, 221, 248, 283 |
+| 1 | 32 | IQ1_S × 3 | MXFP4 × 3 | 19, 29, 56, 90, 122, 193, 201, 221, 234, 248, 283, 303, 309, 325 |
 | 1 | 33 | IQ1_S / IQ1_S / IQ2_XXS | IQ3_XXS / IQ3_XXS / MXFP4 | 13, 16, 134, 161, 169, 198, 207, 228, 274, 306, 339, 359 |
 | 1 | 34 | IQ1_S × 3 | MXFP4 / MXFP4 / IQ3_S | 65, 69, 73, 120, 162, 178, 235, 287 |
 | 1 | 35 | IQ1_S × 3 | IQ3_XXS × 3 | 59, 61, 70, 89, 141, 215, 237, 266, 293, 324 |

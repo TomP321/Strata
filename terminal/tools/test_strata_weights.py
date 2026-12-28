@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import strata_experts as experts
 import strata_weights as weights
 
 
@@ -13,7 +14,7 @@ class Mix128G(unittest.TestCase):
     def test_files(self):
         rows = weights.required()
         self.assertEqual(len(rows), 9)
-        self.assertEqual(sum(r["bytes"] for r in rows.values()), 332_882_437_320)
+        self.assertEqual(sum(r["bytes"] for r in rows.values()), 333_841_280_392)
         for i in (1, 3, 4, 5):
             name = f"DeepSeek-V4.1-Flash-1214-abliterated-Mix-128G-{i:05d}-of-00005.gguf"
             self.assertEqual(rows[name]["path"], "Mix-128G/" + name)
@@ -29,13 +30,22 @@ class Mix128G(unittest.TestCase):
         self.assertEqual(expert, "experts-256g/" + rows[expert]["sha256"] + ".gguf")
         header, pieces = weights.expert_layout(rows[expert])
         self.assertTrue(header.startswith(b"GGUF"))
-        self.assertEqual(len(pieces), 1143)
-        self.assertEqual(len(header) + sum(r[2] for r in pieces), 6_354_878_784)
+        self.assertEqual(len(pieces), 1296)
+        self.assertEqual(len(header) + sum(r[2] for r in pieces), 7_313_721_856)
         with self.assertRaisesRegex(ValueError, "offsets"):
             weights.expert_layout(dict(rows[expert], ranges_sha256="0" * 64))
         digest = weights.ROOT.parent / "docs/orcarouter-mix-128g.sha256"
         checksums = {s[66:]: s[:64] for s in digest.read_text().splitlines()}
         self.assertEqual(checksums, {name: row["sha256"] for name, row in rows.items()})
+
+    def test_selected_experts(self):
+        layers = experts.read_layers()
+        for gpu, count in enumerate((165, 227)):
+            self.assertEqual(sum(len(row["ids"]) for row in layers if row["gpu"] == gpu), count)
+        native = [row for row in layers if row["selected"] == ["MXFP4"] * 3]
+        self.assertEqual(sum(len(row["ids"]) for row in native), 121)
+        self.assertEqual(sum(len(row["field"]) for row in native), 51)
+        self.assertEqual(sum(len(row["field"]) for row in native if row["base"][2] == "IQ2_XXS"), 10)
 
     def test_access_and_resume(self):
         data = b"GGUF fixture"

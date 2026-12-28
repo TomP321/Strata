@@ -3,7 +3,7 @@
 [English](README.md) · [Strata](../lang/README.it.md) · [Installazione](../INSTALL.md) · [Ottimizzazioni](../optimizations/README.it.md) · [Mappa degli esperti](../lang/ESPERTI.it.md)
 
 Abbiamo eseguito **DeepSeek-V4.1-Flash-1214 Abliterated** in una sola sessione sulla macchina descritta qui.
-I [nove file del modello](../INSTALL.md#put-the-files-together) occupano **310,02 GiB** sul disco NVMe.
+I [nove file del modello](../INSTALL.md#put-the-files-together) occupano **310,91 GiB** sul disco NVMe.
 Il modello usa insieme le due schede, la RAM di sistema e il disco.
 
 | Componente | Macchina di sviluppo |
@@ -24,17 +24,17 @@ Il limite indica il massimo consentito. Durante una richiesta puoi leggere il co
 | --- | ---: | ---: |
 | Layer principali | 0–19 | 20–39 |
 | Esperti condivisi di Mix-256G | 20 | 20 |
-| Esperti instradati di Mix-256G fissi in VRAM | 165 | 176 |
-| Tutti gli esperti instradati residenti, compresi quelli fissi | 721 | 832 |
+| Esperti instradati di Mix-256G fissi in VRAM | 165 | 227 |
+| Tutti gli esperti instradati residenti, compresi quelli fissi | 721 | 749 |
 | VRAM occupata dopo il caricamento | 15.588 MiB | 15.584 MiB |
 
 CUDA 0 esegue anche la parte visiva BF16 e DSpark. I tre blocchi di DSpark hanno i numeri 40–42 nel
 motore. A loro appartengono 24 dei 721 esperti residenti sulla prima scheda. CUDA 1 esegue la proiezione
 finale Q6_K.
 
-Il [rapporto di avvio](../../engine/src/dsv41/ds4_model.cu) ha contato **1.553** esperti instradati
-residenti sulle GPU e **14.191** assegnati alla CPU tra modello principale e DSpark. Il motore ha copiato
-tutti i 14.191 in RAM (104,3 GB), sui due nodi NUMA. Gli esperti condivisi si contano a parte. Il totale
+Il [rapporto di avvio](../../engine/src/dsv41/ds4_model.cu) ha contato **1.470** esperti instradati
+residenti sulle GPU e **14.274** assegnati alla CPU tra modello principale e DSpark. Il motore ha copiato
+tutti i 14.274 in RAM (104,9 GB), sui due nodi NUMA. Gli esperti condivisi si contano a parte. Il totale
 dei residenti esclude i posti di riserva e le copie temporanee. Può cambiare con la memoria libera all’avvio.
 
 I due file Engram MXFP8 originali occupano 189,13 GiB su disco. Strata legge le righe e i relativi fattori
@@ -51,7 +51,7 @@ df -h .
 
 Prima dell’avvio puoi controllare le dimensioni dei file e le impostazioni con `terminal/strata check`.
 Dopo il caricamento cerca in `terminal/.state/server.log` la divisione dei layer e la riga che termina
-con `40 shared, 341 routed`.
+con `40 shared, 392 routed`.
 
 ## Passaggio a uno Xeon
 

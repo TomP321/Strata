@@ -1,6 +1,6 @@
 {
   "model_name": "deepseek-v4.1-flash-1214-abliterated-mix-128g",
-  "shape_title": "DeepSeek-V4.1-Flash-1214 Abliterated Mix-128G · 341 + 40 Mix-256G · Engram MXFP8",
+  "shape_title": "DeepSeek-V4.1-Flash-1214 Abliterated Mix-128G · 392 + 40 Mix-256G · Engram MXFP8",
   "arch": "deepseek41",
   "family": "deepseek41",
   "gpu": [
