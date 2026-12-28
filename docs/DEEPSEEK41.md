@@ -1,64 +1,57 @@
-# DeepSeek-V4.1-Flash-1214
+# DeepSeek-V4.1-Flash-1214 Abliterated
 
-Run `terminal/strata serve` to start this model. The same [run config](../terminal/recipe/deepseek-1214.json)
-is used every time. The server listens on `127.0.0.1:8080` and takes one request at a time.
-
-This page describes GSQ-RCO IQ2_XXS. For the other set of weights, see
-[OrcaRouter's DeepSeek-V4.1-Flash-1214 Abliterated](ORCAROUTER.md).
+Run `terminal/strata serve` to start **OrcaRouter Mix-128G**. The Terminal reads the same
+[run config](../terminal/recipe/deepseek-1214.json) on each start. The server listens on
+`127.0.0.1:8080` and takes one request at a time.
 
 ## What to download
 
-[The file list](../terminal/recipe/weights.json) pins the five GSQ-RCO IQ2_XXS shards and the BF16 projector
-from [ISTA-DASLab](https://huggingface.co/ISTA-DASLab/DeepSeek-V4.1-Flash-1214-GSQ-RCO-GGUF)
-and two original MXFP8 Engram files from [DeepSeek](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214).
-Strata reads the tokenizer and the chat template from the first GGUF and checks
-[all five digests](../terminal/recipe/tokenizer-hashes.json). [Where the files go](INSTALL.md#put-the-files-together).
+[Allow access on Hugging Face](https://huggingface.co/orcarouter/DeepSeek-V4.1-Flash-1214-abliterated-GGUF)
+and follow the [installation instructions](INSTALL.md). The [manifest](../terminal/recipe/weights.json)
+pins the source revision, size and SHA-256 of every file. The seven files occupy **217.98 GiB**.
+
+| Files | Use | Size |
+| --- | --- | ---: |
+| Five OrcaRouter Mix-128G shards | Model, tokenizer, chat template and IQ4_NL Engram table | 209.15 GiB |
+| OrcaRouter BF16 projector | Pictures | 0.91 GiB |
+| ISTA-DASLab DSpark MXFP4 | Draft tokens for the same model | 7.92 GiB |
+
+Use the projector and template for the abliterated checkpoint. The engine reads the Engram rows for
+layers 1 and 14 from the second shard on the NVMe drive. [File names and layer types](ORCAROUTER.md).
 
 ## What runs on each card
 
-| | CUDA 0 | CUDA 1 |
-| --- | --- | --- |
-| Layers, numbered from zero | 0–19 | 20–39 |
-| Also on this card | BF16 vision tower | Output head |
-| Fixed routed experts at startup on the test machine | 715 | 734 |
-| Host staging buffers / device slots for prefill | 32 / 16 | 32 / 16 |
+| Device | Work |
+| --- | --- |
+| CUDA 0 | Layers 0–19, the vision tower and the three DSpark blocks |
+| CUDA 1 | Layers 20–39 and the Q6_K output head |
+| CPU | Experts outside the GPU cache, Engram reads and prompt staging |
 
-The two cards take turns running their layers. During decode, the card that owns a layer can ask the other
-one to compute a quarter of the rows of three Q5_K projections. Each card computes whole rows. Strata checks
-the split against the original calculation the first time through. [What we measured](LESSONS.md).
+The cards split the model at layer 20. The draft blocks have indices 40–42 in the engine. A range
+ending at 42 in the first CUDA log line includes those blocks. The Terminal reports the two
+non-overlapping ranges of the 40 main layers.
 
 ## Which experts run
 
-Each of the 40 layers has 384 routed experts. The router selects **six per token**. The shared expert also runs.
-The router uses BF16 and the shared expert uses Q5_K for gate, up and down. Engram runs at layers 1 and 14.
+Each layer has 384 routed experts. The F32 router selects **six per token**. A shared Q5_K expert
+also runs. The [layer table](../terminal/recipe/layers.csv) lists the gate, up and down types of
+all 40 layers. The AVX2 path batches activations that need the same IQ1_S rows. Other types use
+their own dot products.
 
-IQ2_XXS names the GGUF set. The three routed matrices can have different types within one layer.
-For example, layer 6 uses IQ1_M for gate and up, and IQ2_XXS for down. Here is the count across all 40 layers.
-[See each layer](../terminal/recipe/layers.csv).
-
-| Routed gate and up | Routed down | Layers |
-| --- | --- | ---: |
-| IQ1_M | IQ1_M | 10 |
-| IQ1_M | IQ2_XXS | 13 |
-| IQ1_M | IQ2_XS | 3 |
-| IQ2_XXS | IQ2_XXS | 3 |
-| IQ2_XXS | IQ2_XS | 5 |
-| IQ2_XS | IQ1_M | 1 |
-| IQ2_XS | IQ2_XXS | 1 |
-| IQ2_XS | IQ2_XS | 4 |
+DSpark proposes up to five tokens per step. Each draft block uses three of its 128 experts.
+OrcaRouter verifies the candidates. The cumulative confidence threshold of 0.50 limits how much
+work to spend on a speculative window.
 
 ## Which experts stay in memory
 
-The [expert profile](../terminal/recipe/expert-scores.json) has one score per expert in layer order.
-The Terminal writes the 15,360 scores as little-endian 32-bit integers and checks the 61,440-byte file
-against the digest in the run config. The engine reads the profile without updating it. The scores choose
-which experts get the first places in VRAM. The model's router still makes the choice for each token.
+The [profile](../terminal/recipe/expert-scores.json) orders the experts to keep on the cards.
+The Terminal writes 43 rows of 384 little-endian 32-bit scores. In each of the last three rows
+only the first 128 entries belong to experts. The rest are zero. The Terminal checks the 66,048
+bytes against the digest in the run config. The engine reads the profile without updating it.
 
-On the Threadripper, 1,449 experts had fixed places in VRAM. Of the 13,911 left, **12,934 were copied into
-RAM** in two NUMA groups, using about 111.4 GB. The remaining 977 were read in place from the files.
-`--mmap-experts off` asks Strata to copy what fits. The operating system can cache file reads in spare RAM.
-Up to 28 recent experts per layer can occupy the changing part of the VRAM cache. A recent copy and its
-host copy count as one expert. Available memory at startup changes these counts.
+The profile comes from Italian prompts covering Python, Django, FastAPI, Blender and meshes.
+It affects placement. The model still selects its experts on every token. Up to 28 recent experts
+per main layer can occupy the changing part of the cache. Counts depend on free VRAM at startup.
 
 ## Context and answers
 
@@ -66,7 +59,7 @@ The context is 1,048,576 tokens. At most 393,216 tokens go to reasoning and the 
 prompt leaves less room. The prefill chunk of 8,192 is the number of prompt tokens processed together.
 It places no 8,192-token limit on an answer.
 
-Reasoning defaults to `max`, temperature to 1.0 and top-p to 1.0. DSpark and MTP are off.
+Reasoning defaults to `max`, temperature to 1.0 and top-p to 1.0. MTP is on through DSpark.
 The picture tower stays on CUDA 0. For a compatible text prompt the engine can keep a checkpoint near
 the first user turn and another near the end. When a turn adds too few tokens for a checkpoint inside the
 read, Strata can keep the state just before the turn. This lets a client

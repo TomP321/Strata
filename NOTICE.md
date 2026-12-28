@@ -9,6 +9,8 @@ come from that revision. See the [MIT license](LICENSE). Strata and DeepSeek bel
   See the [ggml license](engine/third_party/strata-ggml/LICENSE) and the notices in the source files.
 - Setup installs Strata's shared HTTP library at the revision above. The web assets and their dependencies
   retain their own notices.
-- [DeepSeek](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214) publishes the original model and Engram tables.
-  [ISTA-DASLab](https://huggingface.co/ISTA-DASLab/DeepSeek-V4.1-Flash-1214-GSQ-RCO-GGUF) publishes the GSQ-RCO
-  quantization and vision projector. Weights are a separate download under the terms on the model cards.
+- [DeepSeek](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214) publishes the base model.
+  [OrcaRouter](https://huggingface.co/orcarouter/DeepSeek-V4.1-Flash-1214-abliterated-GGUF) publishes the
+  Mix-128G quantization, including the Engram table, and its BF16 vision projector.
+  [ISTA-DASLab](https://huggingface.co/ISTA-DASLab/DeepSeek-V4.1-Flash-1214-GSQ-RCO-GGUF) publishes the
+  DSpark MXFP4 draft weights. Weights are a separate download under the terms on the model cards.
