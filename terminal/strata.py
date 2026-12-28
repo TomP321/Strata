@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""strata.py - check or start the DeepSeek-V4.1-Flash-1214 server.
+"""strata.py - check or start the DeepSeek-V4.1-Flash-1214-abliterated server.
 
 Setup owns the downloads. A start reads the same recipe every time and writes only the machine's paths,
 the read-only expert profile and the tokenizer to the private state directory.
@@ -24,12 +24,17 @@ ENGINE = ROOT.parent / "engine/build/strata-dsv41"
 
 
 def expert_profile(expected: str) -> bytes:
-    """The engine reads one little-endian uint32 per expert, layer first (ds4_model.cu)."""
+    """The engine reads one little-endian uint32 per expert, layer first (ds4_model.cu).
+
+    The 40 trunk rows come first. Each of the 3 DSpark rows holds 128 scores and 256 zero pads.
+    """
     scores = json.loads((RECIPE / "expert-scores.json").read_text())
-    if (len(scores) != 40 or any(len(row) != 384 for row in scores)
+    if (len(scores) != 43 or any(len(row) != 384 for row in scores)
             or any(type(n) is not int or not 0 <= n < 2**32 for row in scores for n in row)):
-        raise ValueError("Expected 40 layers of 384 expert scores")
-    data = struct.pack("<15360I", *(n for row in scores for n in row))
+        raise ValueError("Expected 43 rows of 384 expert scores")
+    if any(n for row in scores[40:] for n in row[128:]):
+        raise ValueError("Expected 256 zero pads after the 128 scores in each DSpark row")
+    data = struct.pack("<16512I", *(n for row in scores for n in row))
     if hashlib.sha256(data).hexdigest() != expected:
         raise ValueError("The expert scores do not match the 1214 profile")
     return data
@@ -71,8 +76,10 @@ def run_config(base: Path, state: Path, terminal: Path, nodes: int, workers: int
     cfg = json.loads((RECIPE / "deepseek-1214.json").read_text())
     if (cfg["model_name"] != fam.MODEL_ID or cfg["arch"] != fam.ARCH or cfg["context"] != fam.DEFAULT_CONTEXT
             or cfg["max_output_tokens"] != fam.MAX_OUTPUT_TOKENS or cfg["parallel"] != 1
-            or cfg["gpu"] != [0, 1] or cfg["env"]["DS4_SPLIT"] != "20,20" or cfg["reasoning_effort"] != "max"):
-        raise ValueError("Use the DeepSeek-V4.1-Flash-1214 run config shipped with this engine")
+            or cfg["gpu"] != [0, 1] or cfg["env"]["DS4_SPLIT"] != "20,20" or cfg["reasoning_effort"] != "max"
+            or cfg.get("mtp") is not True or cfg.get("drafting") != "auto"
+            or cfg.get("dsv41_vision_device") != "gpu" or cfg.get("ui_vision_enabled") is not True):
+        raise ValueError(f"Use the {fam.MODEL_NAME} run config shipped with this engine")
     if workers not in (12, 14) or nodes not in (1, 2):
         raise ValueError("Use 12 or 14 CPU workers and one or two NUMA nodes")
     profile = state / "expert-profile.bin"
@@ -82,13 +89,13 @@ def run_config(base: Path, state: Path, terminal: Path, nodes: int, workers: int
     user[user.index("{profile}")] = str(profile)
     user[user.index("--cpu-threads") + 1] = str(workers)
     mmproj = str(base / fam.MMPROJ_FILE)
-    engram = str(base / "engram")
+    dspark = str(base / fam.DSPARK_FILE)
     args = ["--model", str(base / fam.MODEL_FILE), "--max-context", str(cfg.pop("context")),
-            "--eos", str(fam.EOS_ID), "--gpus", "0,1", "--engram", engram,
+            "--eos", str(fam.EOS_ID), "--gpus", "0,1", "--dspark-gguf", dspark,
             "--mmproj", mmproj, "--vision-mode", "gpu", "--vision-resident"]
     cfg.update(exe=str(ENGINE), cwd=str(terminal), args=args, args_written=list(args), state_epoch=2,
-               dsv41_engram=engram, dsv41_mmproj=mmproj, tokenizer=str(state / "tokenizer"),
-               log=str(state / "server.log"), lib_dirs=[])
+               dsv41_dspark=dspark, dsv41_mmproj=mmproj,
+               tokenizer=str(state / "tokenizer"), log=str(state / "server.log"), lib_dirs=[])
     return cfg
 
 
@@ -113,7 +120,7 @@ def prepare() -> tuple[Path, Path, int]:
     dsv41_kind.engine_args(cfg, announce=False)
     path = STATE / "strata-deepseek41.json"
     write_if_changed(path, (json.dumps(cfg, indent=2) + "\n").encode())
-    print(f"[strata] {cfg['shape_title']} {fam.DEFAULT_BUILD}, CUDA 0,1 (20 + 20), vision on GPU, drafting off",
+    print(f"[strata] {cfg['shape_title']}, CUDA 0,1 (20 + 20), vision on GPU, DSpark drafting on",
           flush=True)
     print(f"[strata] {workers} CPU workers, {cfg['env']['DS4_COPY_NUMA']} NUMA copy group(s)", flush=True)
     return terminal, path, cfg["port"]

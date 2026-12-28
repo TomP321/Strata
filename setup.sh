@@ -13,4 +13,4 @@ if [ -z "${CUDACXX:-}" ] && ! command -v nvcc >/dev/null 2>&1 && [ -x /usr/local
 fi
 cmake -S engine -B engine/build -DCMAKE_BUILD_TYPE=Release
 cmake --build engine/build --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-3}"
-echo "Strata is ready. Set STRATA_MODEL_DIR to the folder holding the five GGUF files and run terminal/strata check."
+echo "Strata is ready. Set STRATA_MODEL_DIR to the folder holding Mix-128G, its BF16 projector and dspark/ and run terminal/strata check."

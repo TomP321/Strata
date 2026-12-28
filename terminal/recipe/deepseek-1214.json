@@ -1,6 +1,6 @@
 {
-  "model_name": "deepseek-v4.1-flash-gsq-rco-iq2_xxs",
-  "shape_title": "DeepSeek-V4.1-Flash-1214",
+  "model_name": "deepseek-v4.1-flash-1214-abliterated-mix-128g",
+  "shape_title": "DeepSeek-V4.1-Flash-1214 Abliterated Mix-128G",
   "arch": "deepseek41",
   "family": "deepseek41",
   "gpu": [
@@ -13,8 +13,8 @@
   "port": 8080,
   "reasoning_effort": "max",
   "max_output_tokens": 393216,
-  "drafting": "off",
-  "mtp": false,
+  "drafting": "auto",
+  "mtp": true,
   "dsv41_vision_device": "gpu",
   "ui_vision_enabled": true,
   "sampling": {
@@ -36,7 +36,7 @@
     "DS4_CACHE_MARGIN": "2",
     "DS4_CACHE_BONUS": "1000000",
     "DS4_CACHE_INFLIGHT": "2",
-    "DS4_PICK_MIN": "128",
+    "DS4_PICK_MIN": "192",
     "DS4_SETTLE_IDLE": "0",
     "DS4_COPY_NUMA": "2",
     "DS4_LOCAL_HALF_RECENT": "1",
@@ -47,12 +47,16 @@
     "DS4_LOCAL_WAIT_COMBINE": "1",
     "DS4_LOCAL_ROUTE_FIRST": "1",
     "DS4_LOCAL_FULL_INDEX": "1",
-    "DS4_LOCAL_GATE_BF16": "1",
-    "DS4_LOCAL_DUO": "7",
-    "DS4_LOCAL_DUO_MAP": "1",
-    "DS4_LOCAL_DUO_CHECK": "1",
+    "DS4_LOCAL_DUO": "0",
     "DS4_LOCAL_STAGE_X2": "1",
-    "DS4_LOCAL_CONTEXT_MARK": "128803"
+    "DS4_LOCAL_CONTEXT_MARK": "128803",
+    "DS4_LOCAL_PREFILL_NUMA": "1",
+    "STRATA_DS4_DSPARK_CUM": "0.50",
+    "DS4_LOCAL_WINDOW": "3",
+    "DS4_LOCAL_IQ1S": "1",
+    "DS4_DSPARK_HOT_EXP": "9",
+    "DS4_LOCAL_Q6_HEAD": "1",
+    "DS4_READERS": "8"
   },
   "context": 1048576,
   "user_args": [
@@ -75,5 +79,5 @@
     "--experts",
     "6"
   ],
-  "profile_sha256": "06460f750fb5d6afe63fe4a60e3954afd971579b1d208fd5267ff19ed3a303a8"
+  "profile_sha256": "100f3158bdbc9cd1049d4dfe8a8837699e3618c1b114652ce8cc36055abe156e"
 }

@@ -1,6 +1,7 @@
-9b3c015056f9e75055671f2856e6b34024721d9eb49697c4545b15ad7fff0898  Mix-128G/DeepSeek-V4.1-Flash-1214-abliterated-Mix-128G-00001-of-00005.gguf
-d90a83136e818002f95a8d57025748b87dcb2566a1572cd519f3f1a9db108277  Mix-128G/DeepSeek-V4.1-Flash-1214-abliterated-Mix-128G-00002-of-00005.gguf
-6d9b7eee64e56d480bc817652966587364d746e5feb94ab9f9d469da02c701cb  Mix-128G/DeepSeek-V4.1-Flash-1214-abliterated-Mix-128G-00003-of-00005.gguf
-d7fcfcf25c0139a19ca4ac3eed4a207ac30ed45d05e9e625bb6a8a8bf39b8709  Mix-128G/DeepSeek-V4.1-Flash-1214-abliterated-Mix-128G-00004-of-00005.gguf
-d2632cae8fa114f92ad6e2e19960c889e959883743d5cdadc62ac69c7bc8ab99  Mix-128G/DeepSeek-V4.1-Flash-1214-abliterated-Mix-128G-00005-of-00005.gguf
+9b3c015056f9e75055671f2856e6b34024721d9eb49697c4545b15ad7fff0898  DeepSeek-V4.1-Flash-1214-abliterated-Mix-128G-00001-of-00005.gguf
+d90a83136e818002f95a8d57025748b87dcb2566a1572cd519f3f1a9db108277  DeepSeek-V4.1-Flash-1214-abliterated-Mix-128G-00002-of-00005.gguf
+6d9b7eee64e56d480bc817652966587364d746e5feb94ab9f9d469da02c701cb  DeepSeek-V4.1-Flash-1214-abliterated-Mix-128G-00003-of-00005.gguf
+d7fcfcf25c0139a19ca4ac3eed4a207ac30ed45d05e9e625bb6a8a8bf39b8709  DeepSeek-V4.1-Flash-1214-abliterated-Mix-128G-00004-of-00005.gguf
+d2632cae8fa114f92ad6e2e19960c889e959883743d5cdadc62ac69c7bc8ab99  DeepSeek-V4.1-Flash-1214-abliterated-Mix-128G-00005-of-00005.gguf
 b3a5723e1e905ce2ba6e8e29949534bc7f2dd9cf44376ea88fc3fa13a5dc20d1  mmproj-DeepSeek-V4.1-Flash-1214-abliterated-BF16.gguf
+f8ce47f0f921eadd18993bfbbefb90d8382b47fc18e2379a487473035adb9bdd  dspark/dspark-DeepSeek-V4.1-Flash-1214-MXFP4.gguf

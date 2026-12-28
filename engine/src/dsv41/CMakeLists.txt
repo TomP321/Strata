@@ -37,9 +37,24 @@ if(STRATA_BUILD_TESTS)
   target_link_libraries(ds4_q10_test PRIVATE strata_dsv41_host)
   set_target_properties(ds4_q10_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
   add_test(NAME ds4_q10_test COMMAND ds4_q10_test)
+
+  add_executable(ds4_iq1_s_test "${_dsv41_tests_dir}/ds4_iq1_s_test.cpp")
+  target_link_libraries(ds4_iq1_s_test PRIVATE strata_quant)
+  set_target_properties(ds4_iq1_s_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+  add_test(NAME ds4_iq1_s_test COMMAND ds4_iq1_s_test)
+  set_tests_properties(ds4_iq1_s_test PROPERTIES SKIP_RETURN_CODE 77)
 endif()
 
 # CUDA kernels and server.
+if(STRATA_BUILD_CUDA_TESTS)
+  add_executable(ds4_q6_head_test "${_dsv41_tests_dir}/ds4_q6_head_test.cu" ds4_iq.cu)
+  target_include_directories(ds4_q6_head_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${_dsv41_engine_root}/include)
+  target_link_libraries(ds4_q6_head_test PRIVATE CUDA::cudart)
+  set_target_properties(ds4_q6_head_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+  add_test(NAME ds4_q6_head_test COMMAND ds4_q6_head_test)
+  set_tests_properties(ds4_q6_head_test PROPERTIES SKIP_RETURN_CODE 77)
+endif()
+
 add_library(strata_dsv41_kernels STATIC
   vendor/exl3.cu vendor/sampler.cu vendor/moe_win.cu
   vendor/exl3_cpu.cpp vendor/exl3_legacy.cu)

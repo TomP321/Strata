@@ -174,6 +174,39 @@ std::vector<int> cpu_list(const std::string& s) {   // "0-3,8,10-11"
     }
     return v;
 }
+#if defined(__linux__) && !defined(STRATA_METAL)
+// The flow's readers inherit this mask when their queue is created. Keep the staging
+// allocation on the same node. The loader gets its original CPUs back before the next card.
+struct PrefillCpus {
+    cpu_set_t saved{};
+    bool changed = false;
+
+    PrefillCpus(int dev, bool on) {
+        if (!on || sched_getaffinity(0, sizeof saved, &saved) != 0) return;
+        char bus[32];
+        if (cudaDeviceGetPCIBusId(bus, (int) sizeof bus, dev) != cudaSuccess) {
+            cudaGetLastError();
+            return;
+        }
+        unsigned domain, slot, device, fn;
+        if (std::sscanf(bus, "%x:%x:%x.%x", &domain, &slot, &device, &fn) != 4) return;
+        char path[128];
+        std::snprintf(path, sizeof path, "/sys/bus/pci/devices/%04x:%02x:%02x.%x/local_cpulist", domain, slot, device, fn);
+        const std::string list = read_file(path);
+        cpu_set_t local;
+        CPU_ZERO(&local);
+        for (int c : cpu_list(list))
+            if (c >= 0 && c < CPU_SETSIZE && CPU_ISSET(c, &saved)) CPU_SET(c, &local);
+        if (!CPU_COUNT(&local) || CPU_EQUAL(&local, &saved)) return;
+        changed = sched_setaffinity(0, sizeof local, &local) == 0;
+        if (changed) std::fprintf(stderr, "ds4: prefill CUDA%d readers on %d local CPUs (%s)\n", dev, CPU_COUNT(&local), bus);
+    }
+    ~PrefillCpus() {
+        if (changed && sched_setaffinity(0, sizeof saved, &saved) != 0)
+            std::fprintf(stderr, "ds4: could not restore the loader's CPU affinity\n");
+    }
+};
+#endif
 // each NUMA node's physical cores, each with its logical CPUs (the first one first) and efficiency class, in order -
 // only the CPUs this process may run on (its affinity: taskset, a container's cpuset), so no worker is pinned to a
 // CPU it cannot use
@@ -2037,6 +2070,7 @@ struct Model::Impl {
     };
     struct DuoLayer { DuoMatrix q, a, b; } duo_layer[40];
     bool duo_on = false, duo_map = false, duo_verify = false;
+    bool packed_head = false;
     int duo_count = 0;
     long long duo_bits = 0;
 
@@ -3708,6 +3742,21 @@ struct Model::Impl {
         if (o.verbose)
             std::fprintf(stderr, "ds4: dense weights loaded in %.1f s\n", (now_ms() - t0) / 1000.0);
         if (!duo_init(err)) return false;
+        if (env_f("DS4_LOCAL_Q6_HEAD", 0) == 1) {
+            Dev& d = devs[(size_t) head_dev];
+            int previous = 0;
+            CK(cudaGetDevice(&previous));
+            CK(cudaSetDevice(d.id));
+            const bool ok = !duo_on && head_nm() == 1 && g.dim == 5120 && g.vocab == 129280 &&
+                            gg::pack_q6_head(d.head, d.st);
+            CK(cudaSetDevice(previous));
+            if (!ok) {
+                err = "packing the Q6_K output head (a single device, 5120 x 129280, no duo)";
+                return false;
+            }
+            packed_head = true;
+            if (o.verbose) std::fprintf(stderr, "ds4: CUDA%d Q6_K head packed in place (5120 x 129280)\n", d.id);
+        }
         // the markov steps over a head group of two or more (DS4_MK_SPLIT=0: the lead's whole rows, as before): E
         // host-mapped, the steps' slots
         // (only where every member holds its rows of the markov head: a type load_dense does not take keeps the lead's)
@@ -4051,6 +4100,9 @@ struct Model::Impl {
                     cp->S = cp->ring_n * factor;
                     if (fl) std::fprintf(stderr,"ds4: prefill CUDA%d stages=%d ring=%d stride=%zu\n",
                                          devs[di].id,cp->S,cp->ring_n,cp->stage_stride);
+#if defined(__linux__) && !defined(STRATA_METAL)
+                    PrefillCpus local(devs[di].id, fl && env_f("DS4_LOCAL_PREFILL_NUMA", 0.0f) == 1.0f);
+#endif
                     if (!halloc(cp->stage, (size_t) cp->S * cp->stage_stride, err)) return false;
                     cp->readers = std::make_unique<Pool>(n_readers - 1, std::vector<int>{}, 50);
                     if (!fl) continue;
@@ -5920,7 +5972,7 @@ struct Model::Impl {
             // Keep DSpark's MXFP4 experts in VRAM when >=60% of main experts fit (e.g. PRO 6000 96 GB / GB10 UMA / M5 Max UMA).
             // On tight or <60%-fit CUDA cards (32 GB 5090, 24 GB 4090/3090, 16 GB 5070 Ti/5060 Ti, 12 GB 3060) and single
             // discrete AMD HIP GPUs <= 33 GiB (R9700 32 GB, RX 7900 XT 20 GB, RX 6700 XT 12 GB — NOT UMA Strix Halo),
-            // keep DSpark's 6.72 GB experts on CPU/RAM so the 40-layer main trunk keeps 100% of VRAM.
+            // keep DSpark's cold experts in RAM and reserve the rest of the budget for the 40 trunk layers.
             // Override with DS4_DSPARK_VRAM=0|1 or DS4_DSPARK_VRAM_EXP=1.
             const char* dv_env = std::getenv("DS4_DSPARK_VRAM");
             const char* dve_env = std::getenv("DS4_DSPARK_VRAM_EXP");
@@ -5936,10 +5988,6 @@ struct Model::Impl {
             }
 #endif
             const bool dspark_cpu_exp = force_cpu || (!force_vram && (hip_dspark_cpu_exp || tight_prof().dspark_cpu_experts || (want > 0.0 && budget < 0.60 * want)));
-            if (dspark_cpu_exp && want_mtp > 0.0) {
-                std::fprintf(stderr, "ds4: DSpark experts (%.2f GB) kept on CPU/RAM so main trunk keeps 100%% of VRAM (%.2f GB; DS4_DSPARK_VRAM=1 forces VRAM)\n",
-                             want_mtp / 1e9, budget / 1e9);
-            }
             const TightVramProfile tp_mtp = tight_prof();
             double budget_t = budget;
             for (Layer& l : L)
@@ -5955,6 +6003,13 @@ struct Model::Impl {
                         budget_t -= (double) l.n_vram * ucount(l);
                     }
                 }
+            if (dspark_cpu_exp && want_mtp > 0.0) {
+                int slots = 0;
+                for (const Layer& l : L)
+                    if (l.grp == (int) gi && l.mtp) slots += l.n_vram;
+                std::fprintf(stderr, "ds4: DSpark experts (%.2f GB) on CPU/RAM with %d slots in VRAM (%.2f GB), %.2f GB for the trunk\n",
+                             want_mtp / 1e9, slots, (budget - budget_t) / 1e9, budget_t / 1e9);
+            }
 #if defined(STRATA_METAL)
             bool grp_borrow = false;
             for (int m : groups[gi].mem)
@@ -14111,6 +14166,22 @@ struct Model::Impl {
         float* out = mi == 0 ? d.logits : d.logits_part;
         const size_t ld = mi == 0 ? (size_t) V : (size_t) vn;
         cudaSetDevice(d.id);
+        if (packed_head) {
+            if (nm != 1 || mi != 0 || &d != &devs[head_dev]) {
+                err = "unexpected group for the packed Q6_K head";
+                return false;
+            }
+            const char* cap = std::getenv("DS4_HEAD_PER");
+            const int per = cap ? std::max(1, std::min(8, std::atoi(cap))) : 8;
+            for (int c = 0; c < rows; c += per) {
+                const auto j = job(d.head, xn + (size_t) c * D, out + (size_t) c * ld, std::min(per, rows - c), D, ld);
+                if (!gg::mv_q6_head(j, d.st)) {
+                    err = "packed Q6_K head matvec failed";
+                    return false;
+                }
+            }
+            return true;
+        }
         // (an EXL3 head: as many activations at a time as its split-K partials fit the scratch - 8 for a shared head, 4
         // for a whole one, each pass reading the whole share; a GGUF's: 8, so that every window the engine can build (rows
         // <= kWin = 8) walks the head once instead of twice - measured on the drafter's fixed T=5: 4.55 -> 2.83 ms, its
@@ -14592,15 +14663,26 @@ struct Model::Impl {
                 // Keep all writes to the KV ring and index keys above. If topk keeps every
                 // position, the original topk_kernel writes 0..n-1 without reading scores.
                 static const bool local_full_index = env_f("DS4_LOCAL_FULL_INDEX", 0.0f) == 1.0f;
+                static const int window_mode = (int) env_f("DS4_LOCAL_WINDOW", 0.0f);
+                const bool local_window = (window_mode & 1) && spec_win && T > 1 && T <= 6;
                 const bool all_indices = local_full_index && wp.async && wp.nrow == 0 && !wp.par &&
-                    !spec_win && !l.mtp && l.nm == 1 && g.nl == 40 && o.seqs == 1 &&
-                    T == 1 && r0 == 0 && clen_max > 0 && lim.k[0] == clen_max &&
+                    (local_window || (!spec_win && T == 1)) && !l.mtp && l.nm == 1 && g.nl == 40 && o.seqs == 1 &&
+                    r0 == 0 && clen_max > 0 && lim.k[T - 1] == clen_max &&
                     g.cand_blk > 0 && (clen_max + g.cand_blk - 1) / g.cand_blk <= g.cand_topk &&
                     !dump_s_on(l.il);
                 if (all_indices) {
-                    if (l.cand_src)
-                        iota_rows(cand_r, 1, (clen_max + g.cand_blk - 1) / g.cand_blk, (int) cand_stride(), s);
-                    iota_rows(topk_r, 1, clen_max, (int) topk_stride(), s);
+                    // In a single sequence the last row is the widest. Adjacent rows may
+                    // cross a compression boundary. Write exactly the indices of each run.
+                    for (int first = 0, last; first < T; first = last) {
+                        const int n = lim.n[first];
+                        last = first + 1;
+                        while (last < T && lim.n[last] == n) ++last;
+                        if (n == 0) continue;
+                        if (l.cand_src)
+                            iota_rows(cand_r + (size_t) first * cand_stride(), last - first,
+                                      (n + g.cand_blk - 1) / g.cand_blk, (int) cand_stride(), s);
+                        iota_rows(topk_r + (size_t) first * topk_stride(), last - first, n, (int) topk_stride(), s);
+                    }
                 } else if (clen_max > 0) {
                     if (!mv(d, {job(l.i_wq_b, qr, d.iq, T, g.q_lora, (size_t) g.ix_heads * g.ix_hd)}, err)) return false;
                     Finish fi;
@@ -14956,8 +15038,10 @@ struct Model::Impl {
         // The router reads x, which uses the attention pre-mix. The FFN mix reads h
         // and writes separate buffers first consumed after the experts are reduced.
         static const bool local_early_route = env_f("DS4_LOCAL_ROUTE_FIRST", 0.0f) == 1.0f;
-        const bool early_route = local_early_route && T == 1 && wp.async && !wp.par && wp.nrow == 0 &&
-            !l.mtp && !spec_win && nm == 1 && mi == 0 && g.nl == 40 && o.seqs == 1 &&
+        static const int window_mode = (int) env_f("DS4_LOCAL_WINDOW", 0.0f);
+        const bool local_window = (window_mode & 2) && spec_win && T > 1 && T <= 6;
+        const bool early_route = local_early_route && (local_window || (!spec_win && T == 1)) &&
+            wp.async && !wp.par && wp.nrow == 0 && !l.mtp && nm == 1 && mi == 0 && g.nl == 40 && o.seqs == 1 &&
             !dump_s_on(l.il) && dump_l == nullptr && ahead_mode == 0;
         auto ffn_mix = [&]() {
 #if defined(STRATA_METAL)

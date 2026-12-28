@@ -168,8 +168,8 @@ open_web() {
 ensure_server || exit 1
 
 info="$(health)"
-if [ "$SERVICE" = strata-deepseek-1214 ] && ! jq -e '.family == "deepseek41" and .model == "deepseek-v4.1-flash-gsq-rco-iq2_xxs"' <<<"$info" >/dev/null; then
-  echo "La porta 8080 non sta servendo il modello DeepSeek V4.1 Flash IQ2_XXS configurato." >&2
+if [ "$SERVICE" = strata-deepseek-1214 ] && ! jq -e '.family == "deepseek41" and .model == "deepseek-v4.1-flash-1214-abliterated-mix-128g"' <<<"$info" >/dev/null; then
+  echo "La porta 8080 non sta servendo il modello DeepSeek V4.1 Flash Abliterated Mix-128G configurato." >&2
   exit 1
 fi
 if [ -n "$picture" ] && ! jq -e '.images == true' <<<"$info" >/dev/null; then
@@ -330,7 +330,7 @@ EOF
 }
 
 if [ "$SERVICE" = strata-deepseek-1214 ]; then
-  echo "${B}Strata${Z} · DeepSeek V4.1 Flash · $URL"
+  echo "${B}Strata${Z} · DeepSeek V4.1 Flash Abliterated Mix-128G · $URL"
   echo "${D}Una sessione · $ctx token di contesto · GPU 0 e 1${Z}"
   if jq -e '.images == true' <<<"$info" >/dev/null; then
     echo "${D}/immagine percorso per allegare una foto${Z}"

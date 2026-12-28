@@ -1,17 +1,20 @@
-"""strata_control/dsv41_family.py - DeepSeek-V4.1-Flash-1214, direct GSQ-RCO GGUF and its two companions."""
+"""strata_control/dsv41_family.py - DeepSeek-V4.1-Flash-1214-abliterated, direct Mix-128G GGUF and two companions."""
 from __future__ import annotations
 
 ARCH = "deepseek41"
 COMPONENT = "strata-dsv41"
-MODEL_NAME = "DeepSeek-V4.1-Flash-1214"
-DEFAULT_BUILD = "GSQ-RCO-IQ2_XXS"
-MODEL_ID = "deepseek-v4.1-flash-gsq-rco-iq2_xxs"
+MODEL_NAME = "DeepSeek-V4.1-Flash-1214-abliterated"
+DEFAULT_BUILD = "Mix-128G"
+MODEL_ID = "deepseek-v4.1-flash-1214-abliterated-mix-128g"
 MODEL_FILE = f"{MODEL_NAME}-{DEFAULT_BUILD}-00001-of-00005.gguf"
 MMPROJ_FILE = f"mmproj-{MODEL_NAME}-BF16.gguf"
+DSPARK_FILE = "dspark/dspark-DeepSeek-V4.1-Flash-1214-MXFP4.gguf"
 VISION_CONFIG_KEY = "dsv41_mmproj"
 LAYERS = 40
 ROUTED_EXPERTS = 384
 ACTIVE_EXPERTS = 6
+DSPARK_LAYERS = 3
+DSPARK_EXPERTS = 128
 ENGRAM_LAYERS = (1, 14)
 DEFAULT_CONTEXT = 1_048_576
 MAX_OUTPUT_TOKENS = 393_216

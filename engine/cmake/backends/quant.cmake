@@ -6,7 +6,7 @@ macro(strata_quant_layer)
   add_library(strata_quant STATIC
     ${q}/types.cpp ${q}/isa.cpp ${q}/dispatch.cpp ${q}/selfcheck.cpp
     ${q}/act_ref.cpp ${q}/dot_generic.cpp ${q}/dequant.cpp
-    ${q}/x86/dot_avx2.cpp ${q}/x86/act_avx2.cpp
+    ${q}/x86/dot_avx2.cpp ${q}/x86/act_avx2.cpp ${q}/x86/iq1_s_avx2.cpp
     ${q}/x86/dot_avx.cpp ${q}/x86/act_avx.cpp
     ${q}/x86/dot_avx512.cpp ${q}/x86/act_avx512.cpp)
   target_include_directories(strata_quant PUBLIC ${_sq}/include PRIVATE ${q})
@@ -18,5 +18,7 @@ macro(strata_quant_layer)
   set_source_files_properties(${q}/act_ref.cpp ${q}/dot_generic.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
   set_source_files_properties(${q}/x86/dot_avx.cpp ${q}/x86/act_avx.cpp PROPERTIES COMPILE_OPTIONS "-mavx;-mno-avx2;-mno-fma;-mno-f16c;-ffp-contract=fast")
   set_source_files_properties(${q}/x86/dot_avx2.cpp ${q}/x86/act_avx2.cpp PROPERTIES COMPILE_OPTIONS "${avx2};-ffp-contract=fast")
+  # Tune the IQ1_S loop for the 1920X. The ISA stays at AVX2 on both hosts.
+  set_source_files_properties(${q}/x86/iq1_s_avx2.cpp PROPERTIES COMPILE_OPTIONS "${avx2};-ffp-contract=fast;-mtune=znver1")
   set_source_files_properties(${q}/x86/dot_avx512.cpp ${q}/x86/act_avx512.cpp PROPERTIES COMPILE_OPTIONS "${avx512};-mavx512vnni;${avx2};-ffp-contract=fast")
 endmacro()

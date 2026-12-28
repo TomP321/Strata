@@ -19,6 +19,11 @@
 #include <string>
 #include <vector>
 
+namespace strata::quant::avx2 {
+void dot_iq1_s_q8_K(int, float*, const void*, const void*);
+void iq1_s_rows(int, const uint8_t*, size_t, const void* const*, int, float* const*, int, int);
+}
+
 namespace strata::ds4::gguf {
 namespace {
 
@@ -70,6 +75,17 @@ void dots(int type, const uint8_t* w, size_t rb, int n, const void* const* act, 
     }
     const CachedType c = cached_type(type);
     if (dbg()) std::fprintf(stderr, "ds4 cpu dots type %d n %d rows %d..%d nt %d\n", type, n, r0, r1, nt);
+    if (type == static_cast<int>(sq::Type::IQ1_S) && c.dot && c.dot->fn == sq::avx2::dot_iq1_s_q8_K &&
+        (n == 5120 || n == 2304) && rb == (size_t) (n / 256) * 50) {
+        static const bool enabled = [] {
+            const char* v = std::getenv("DS4_LOCAL_IQ1S");
+            return v && std::atoi(v) == 1;
+        }();
+        if (enabled) {
+            sq::avx2::iq1_s_rows(n, w, rb, act, nt, out, r0, r1);
+            return;
+        }
+    }
     if ((nt >= 2 || (nt == 1 && type == 29 && r1 - r0 >= 32 && (n == 5120 || n == 2304))) && c.dot_mt && c.dot_mt->fn) {
         c.dot_mt->fn(n, w, rb, act, nt, out, r0, r1, 1.0f);
         return;

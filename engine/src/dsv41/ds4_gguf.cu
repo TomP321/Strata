@@ -8,6 +8,7 @@
 #endif
 
 #include "ds4_iq.cuh"
+#include "ds4_q6_head.cuh"
 #if defined(STRATA_METAL)
 #include "ds4_gguf_cpu.hpp"   // gg_row_to_bf16 (the DS4_DBG_IQ check)
 #endif
@@ -1251,6 +1252,43 @@ x3::Mat view(const x3::Mat& m, int c0, int nc) {
                               : (const void*) ((const uint16_t*) m.raw + (size_t) c0 * ld);
     v.n = nc;
     return v;
+}
+
+bool pack_q6_head(x3::Mat& m, cudaStream_t s) {
+    if (m.fmt != kFmtGG || m.K != iq::kQ6_K || !m.raw || ((uintptr_t) m.raw & 15u) ||
+        m.k != head6::kCols || m.n != 129280 || row_stride(m) != head6::kPitch) return false;
+    cudaPointerAttributes a{};
+    int id = -1;
+    if (cudaGetDevice(&id) != cudaSuccess || cudaPointerGetAttributes(&a, m.raw) != cudaSuccess ||
+        a.type != cudaMemoryTypeDevice || a.device != id || cudaDeviceSynchronize() != cudaSuccess) return false;
+    auto* raw = static_cast<uint8_t*>(const_cast<void*>(m.raw));
+    head6::reorder<false><<<m.n / 2, 256, 0, s>>>(raw);
+    return cudaPeekAtLastError() == cudaSuccess && cudaStreamSynchronize(s) == cudaSuccess;
+}
+
+bool mv_q6_head(const x3::MvJob& q, cudaStream_t s) {
+    const x3::Mat& m = *q.m;
+    Scratch* sc = scratch(s);
+    if (!sc || !q.xf || !q.y || q.ncol < 1 || q.ncol > 8 || q.ncol > x3::kMaxMvCols ||
+        m.k > kMaxQK || m.fmt != kFmtGG || m.n != 129280) return false;
+    QuantItems qi;
+    qi.n = 0;
+    const int ix = quant_add(qi, q.xf, q.ncol > 1 ? q.xf_cs : (size_t) m.k, q.ncol, m.k, sc->mq, sc->md);
+    iq::MvJob j;
+    j.w = static_cast<const uint8_t*>(m.raw);
+    j.ld = row_stride(m);
+    j.type = m.K;
+    j.k = m.k;
+    j.n = m.n;
+    j.ncol = q.ncol;
+    j.xq = qi.q[ix];
+    j.xd = qi.d[ix];
+    j.y = q.y;
+    j.ycs = q.y_cs;
+    j.bias = q.bias;
+    j.alpha = q.alpha;
+    quant_flush(qi, s);
+    return head6::launch<8>(j, s);
 }
 
 bool mv(const x3::MvJob* jobs, int n, cudaStream_t s) {

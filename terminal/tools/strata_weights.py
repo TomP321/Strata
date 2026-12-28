@@ -13,10 +13,11 @@ from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parents[1]
 RECIPE = ROOT / "recipe"
+GATED_REPO = "orcarouter/DeepSeek-V4.1-Flash-1214-abliterated-GGUF"
 
 
 def model_dir() -> Path:
-    return Path(os.environ.get("STRATA_MODEL_DIR", ROOT.parent / "models/deepseek41")).expanduser().resolve()
+    return Path(os.environ.get("STRATA_MODEL_DIR", ROOT.parent / "models/deepseek41-orcarouter")).expanduser().resolve()
 
 
 def manifest() -> dict:
@@ -56,9 +57,19 @@ def download(path: Path, entry: dict) -> None:
     if size < entry["bytes"]:
         url = (f"https://huggingface.co/{entry['repo']}/resolve/{entry['revision']}/"
                f"{quote(entry['path'])}?download=true")
-        subprocess.run(["curl", "-q", "--fail", "--location", "--proto", "=https",
-                        "--retry", "4", "--continue-at", "-", "--output", str(part), url],
-                       check=True)
+        env = os.environ.copy()
+        token = env.pop("HF_TOKEN", "").strip()
+        cmd = ["curl", "-q", "--fail", "--location", "--proto", "=https",
+               "--retry", "4", "--continue-at", "-", "--output", str(part)]
+        header = None
+        if entry["repo"] == GATED_REPO:
+            if not token or not token.isascii() or not token.isprintable() or " " in token:
+                raise ValueError(f"Request access at https://huggingface.co/{GATED_REPO} "
+                                 "and set HF_TOKEN for the download")
+            # Keep the token out of the command line, curl's environment and failure messages.
+            cmd.extend(["--header", "@-"])
+            header = f"Authorization: Bearer {token}\n".encode("ascii")
+        subprocess.run([*cmd, url], input=header, env=env, check=True)
     validate(part, entry, full=True)
     # Exclusive publication on the same filesystem, even if a file appeared meanwhile.
     os.link(part, path)

@@ -7,20 +7,35 @@
 +            self.terminal_stages = dsv41_kind.layer_stages(start_log_text(log, log_start))
          self.info.pop("commit_warning", None)           # this start only: a restart that no longer warns clears it
          try:                                            # #1607: the engine's Windows commit-limit warning, for the Monitor and the app
-@@ -4430,4 +4432,6 @@
+@@ -1236,7 +1238,13 @@
+                 if left_out:                            # the engine kept DFlash 2 out to keep the model on the card: say it where the person reads the start (Terminal, app log)
+                     print(f"[strata] {left_out}", flush=True)
+             else:
+-                self.info.update(drafting.engine_info(args, start_log_text(log, log_start), drafting.take_note()))
++                start_log = start_log_text(log, log_start)
++                self.info.update(drafting.engine_info(args, start_log, drafting.take_note()))
++                if self.dsv41_engine and dsv41_kind.dspark_active(args, start_log):
++                    self.info.update(drafting="dspark", drafting_note="")
++                    slots = dsv41_kind.dspark_slots(start_log, self.info)
++                    if slots is not None:
++                        self.info["expert_slots"] = slots
+         except Exception:                               # noqa: BLE001 - a note must never stop a start
+             pass
+         self.ended = False                              # READY: alive from here (restart() set it True, #344)
+@@ -4430,4 +4438,6 @@
      (strata_control/drafting.py engine_form). `announce=False` builds the arguments without the "[strata] drafting" lines
      and without leaving a note for the next engine start (the retry arguments of mtp_retry_args)."""
 +    if dsv41_kind.is_dsv41(cfg):
 +        return dsv41_kind.engine_args(cfg, exe, announce=announce)
      if qwen4_kind.needs_move_before_start(cfg):        # 0.2.34: a config that still names strata-q4-lite is moved before the start (main below); it never starts that program (a split leg neither)
          raise SystemExit("[strata] " + qwen4_kind.MOVE_FAILED_LINE.format(note="Run strata models move-to-main for it, then start it again."))
-@@ -5210,4 +5214,5 @@
+@@ -5210,4 +5220,5 @@
          self.any_model: bool = os.environ.get("STRATA_ANY_MODEL", "").strip().lower() in ("1", "true", "yes", "on")
          self.answer_room = True                       # 0.1.45: see ANSWER_ROOM_MIN_CAP (the config's "answer_room": false turns it off)
 +        self.model_output_limit: int | None = None
          try:                                          # Inkling: one default thinking budget for every level (STRATA_INKLING_THINKING_BUDGET, tokens, 0 = none); None: by level
              env_budget = os.environ.get("STRATA_INKLING_THINKING_BUDGET", "").strip()
-@@ -5716,4 +5721,11 @@
+@@ -5716,4 +5727,11 @@
          return int(getattr(self.engine, "max_context", 0) or getattr(self.engine, "known_ctx", 0) or 0)
  
 +    def output_room(self, context: int, prompt: int = 0) -> int:
@@ -32,28 +47,28 @@
 +
      def output_cap(self) -> int:
          """#6402: the most tokens one answer may run to, for a client that sizes a request from /v1/models.  That is
-@@ -5722,5 +5734,5 @@
+@@ -5722,5 +5740,5 @@
          (the server sends it for every request that carries none).  No prompt is counted here: a prompt shortens
          the room at request time, and fit_max_tokens shortens a request to what is left."""
 -        room = max(0, self.reported_ctx() - CTX_SLACK)
 +        room = max(0, self.output_room(self.reported_ctx()))
          shared = self.shared.get("max_tokens")
          if isinstance(shared, int) and not isinstance(shared, bool) and shared > 0:
-@@ -6314,5 +6326,5 @@
+@@ -6314,5 +6332,5 @@
          """The Chat settings every client gets for what it leaves out; {} / None = clients use their own again."""
          self.shared = clean_shared_defaults(defaults, hy4=self.hy4, nemochonk=getattr(self, "nemochonk", False),
 -                                            muse=getattr(self, "muse", False))
 +                                            muse=getattr(self, "muse", False), dsv41=getattr(self, "dsv41", False))
          if self.shared_path:
              try:
-@@ -7054,5 +7066,5 @@
+@@ -7054,5 +7072,5 @@
                      raise EngineStarting("the engine is starting (a minute or two); try again shortly")
              eff_prompt_len = len(ids) + extra_img_tokens
 -            room = ctx - CTX_SLACK - eff_prompt_len
 +            room = self.output_room(ctx, eff_prompt_len)
              if max_new is None or max_new <= 0 or (self.fit_max_tokens and room < 1):
                  if room < 1:
-@@ -11367,16 +11379,10 @@
+@@ -11367,16 +11385,10 @@
      config_bytes = Path(a.config).read_bytes() if a.config else b""
      cfg = parse_config_text(config_bytes.decode("utf-8-sig"), a.config) if a.config else {}   # Notepad adds a BOM
 -    if a.config and qwen4_kind.needs_move_before_start(cfg):        # 0.2.34: a Qwen4 tier saved for strata-q4-lite (no package holds it) is moved to the main engine here, once, and started from the rewritten config
@@ -67,7 +82,7 @@
 -            cfg = parse_config_text(config_bytes.decode("utf-8-sig"), a.config)
 +    if a.engine == "strata":
 +        if not dsv41_kind.is_dsv41(cfg) or cfg.get("aliases") or cfg.get("any_model") or a.any_model:
-+            ap.error("This build serves only DeepSeek-V4.1-Flash-1214 GSQ-RCO IQ2_XXS")
++            ap.error("This build serves only DeepSeek-V4.1-Flash-1214 Abliterated Mix-128G")
 +        a.strict_model = True
 +        dsv41_kind.engine_args(cfg, announce=False)
      split_joined_args(cfg)
@@ -75,13 +90,13 @@
 -        cfg = apply_saved_tuning(cfg)
      attestation_key = os.environ.pop("STRATA_OWNER_ATTEST_KEY", None)
      launch_attestation = None
-@@ -11607,5 +11613,4 @@
+@@ -11607,5 +11619,4 @@
          except split_mod.SplitConfigError as e:
              raise SystemExit(f"[strata] config {e}")
 -        refresh_qwen4_gguf_profile(cfg, env)
          extra_args = [*(effort_end or []), *loop_think]
          if groups:
-@@ -11657,4 +11662,10 @@
+@@ -11657,4 +11668,10 @@
          elif svc.dsv41 or dsv41_kind.is_dsv41(cfg):
              svc.set_family("deepseek41")
 +            model_limit = cfg.get("max_output_tokens")
@@ -92,7 +107,7 @@
 +                print(f"[strata] DeepSeek-V4.1-Flash-1214: max_output_tokens={model_limit}", flush=True)
              if svc.vision is None:
                  from strata_control import dsv41_family as _dsv41_fam
-@@ -11739,5 +11750,8 @@
+@@ -11739,5 +11756,8 @@
      if cfg.get("reasoning_effort") is not None:         # #1641: the thinking level of requests that name none
          try:
 -            svc.config_effort = clean_shared_defaults({"reasoning_effort": cfg["reasoning_effort"]}, hy4=hy4_kind.is_hy4(cfg), qwen4=qwen4_kind.is_qwen4(cfg), ling32=ling32_kind.is_ling32(cfg), nemochonk=nemochonk_kind.is_nemochonk(cfg), muse=svc.muse).get("reasoning_effort")
@@ -102,14 +117,14 @@
 +                dsv41=dsv41_kind.is_dsv41(cfg)).get("reasoning_effort")
          except ValueError as e:
              raise SystemExit(f"[strata] config {e}")
-@@ -11851,5 +11865,5 @@
+@@ -11851,5 +11871,5 @@
      if cfg_direct_t1 is not None and not isinstance(cfg_direct_t1, bool):
          raise SystemExit(f'[strata] config "loop_direct_t1" must be true or false, not {cfg_direct_t1!r}')
 -    svc.loop_direct_t1 = bool(a.loop_direct_t1 or cfg_direct_t1 is True or qwen4_kind.loop_direct_default(cfg))
 +    svc.loop_direct_t1 = bool(a.loop_direct_t1 or cfg_direct_t1 is True)
      if svc.loop_direct_t1 and int((getattr(engine, "info", None) or {}).get("loop_passes") or 0) >= 2:
          print("[strata] loop_direct_t1: non-thinking requests (enable_thinking=false) run stock single-pass "
-@@ -11906,5 +11920,5 @@
+@@ -11906,5 +11926,5 @@
      if a.config:                                        # the Chat settings shared with other apps, from last time
          svc.shared_path = str(Path(a.config).with_suffix("")) + ".shared-settings.json"
 -        svc.shared = load_shared_settings(svc.shared_path, hy4=svc.hy4, muse=svc.muse)   # #4933: one unknown key no longer clears the rest
