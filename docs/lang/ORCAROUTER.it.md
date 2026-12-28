@@ -2,30 +2,42 @@
 
 [English](../ORCAROUTER.md) · [Scheda del modello](https://huggingface.co/orcarouter/DeepSeek-V4.1-Flash-1214-abliterated-GGUF)
 
-Questa versione di Strata usa **Mix-128G** su un Threadripper 1920X con 128 GiB di RAM, un NVMe da 512 GB
-e due RTX 4060 Ti da 16 GiB. OrcaRouter ha modificato il modello per ridurre i rifiuti. Le risposte
+Strata usa la base Mix-128G, gli [esperti selezionati di Mix-256G](ESPERTI.it.md) e le due
+tabelle Engram originali di DeepSeek. Vedi la [macchina usata](../hardware/README.it.md).
+OrcaRouter ha modificato il modello per ridurre i rifiuti. Le risposte
 dipendono comunque dalla richiesta, dal formato della conversazione e dai pesi.
 
 ## Quali file tenere
 
 [Richiedi l'accesso](https://huggingface.co/orcarouter/DeepSeek-V4.1-Flash-1214-abliterated-GGUF)
 e segui la [guida all'installazione](../INSTALL.md#put-the-files-together). L'[elenco dei file](../../terminal/recipe/weights.json)
-riporta la revisione, la dimensione e lo SHA-256 di ciascun file. I sette file occupano **234.049.771.552 byte**
-(217,98 GiB) sul disco.
+riporta la revisione, la dimensione e lo SHA-256 di ciascun file. I nove file occupano **332.882.437.320 byte**
+(310,02 GiB) sul disco.
 
 | File | Contenuto | Dimensione |
 | --- | --- | ---: |
 | Parti 1, 3, 4 e 5 | Tokenizer, formato della conversazione e pesi principali | 106,148 GiB |
-| Parte 2 | Tabella Engram IQ4_NL dei layer 1 e 14 | 103,000 GiB |
+| Matrici scelte da Mix-256G | 40 esperti condivisi e 341 instradati | 5,918 GiB |
+| [Layer 1 e 14 di DeepSeek](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214) | Tabelle Engram MXFP8 originali | 189,127 GiB |
 | Proiettore BF16 di OrcaRouter | Immagini | 0,905 GiB |
 | [DSpark di ISTA-DASLab](https://huggingface.co/ISTA-DASLab/DeepSeek-V4.1-Flash-1214-GSQ-RCO-GGUF#speculative-decoding) | Predittore MXFP4 per MTP | 7,922 GiB |
 
-Metti le cinque parti e il proiettore nella stessa cartella. Il motore legge dalla parte 2 sull'NVMe
-le righe di Engram che servono. Nella sottocartella `dspark/` basta il predittore. Strata lo usa
-per proporre i token e li verifica con Mix-128G. Il server elenca solo il modello principale.
+Tieni le quattro parti principali e il proiettore BF16 nella stessa cartella. I due file Engram originali
+vanno in `engram-1214-mxfp8/`. Il motore legge solo le righe richieste e i rispettivi fattori di scala E8M0.
+Le proiezioni gate e key/value restano quelle di OrcaRouter.
+
+Usa il proiettore BF16 del [checkpoint Abliterated](https://huggingface.co/orcarouter/DeepSeek-V4.1-Flash-1214-abliterated-GGUF).
+OrcaRouter ha modificato la proiezione in ingresso delle immagini e i marcatori visivi. Il file GGUF
+contiene 32 blocchi visivi e conserva i pesi del proiettore in BF16 e i bias in F32.
+
+Lascia il [file DSpark](https://huggingface.co/ISTA-DASLab/DeepSeek-V4.1-Flash-1214-GSQ-RCO-GGUF#speculative-decoding)
+in `dspark/`. Contiene i tre blocchi predittivi di DeepSeek 1214. In ciascun blocco lavorano un esperto
+condiviso e tre dei suoi 128 esperti instradati. I pesi degli esperti instradati conservano il formato
+MXFP4 originale. Le matrici dei condivisi sono in BF16. Il file Mix-256G modifica solo i 40 layer
+principali. Strata verifica ogni proposta con il modello principale e il server elenca un solo modello.
 
 Per verificare i file dalla cartella del repository, imposta `weights` sulla cartella che contiene la parte 1.
-Il comando legge una volta i sette file.
+Il comando legge una volta i nove file.
 
 ```sh
 weights=/percorso/deepseek41-orcarouter
@@ -42,6 +54,7 @@ condividono fino a 393.216 token nello spazio lasciato dal prompt. Il prefill us
 
 Ciascuno dei 40 layer ha 384 esperti instradati. Il router ne sceglie sei per token. Lavora anche un esperto
 condiviso. Abbiamo letto i formati dalle intestazioni GGUF. La numerazione dei layer parte da zero.
+La prima tabella riguarda i 15.019 esperti instradati che mantengono i pesi Mix-128G.
 
 | Gate e up degli esperti instradati | Down | Layer | Totale |
 | --- | --- | --- | ---: |
@@ -51,19 +64,25 @@ condiviso. Abbiamo letto i formati dalle intestazioni GGUF. La numerazione dei l
 | IQ1_S | IQ2_XXS | 25, 33 | 2 |
 | IQ1_M | IQ2_XXS | 28 | 1 |
 
-Delle 120 matrici degli esperti instradati, 105 usano IQ1_S, 12 IQ1_M e tre IQ2_XXS. Il router è F32.
-Le tre matrici dell'esperto condiviso usano Q5_K in ogni layer. Gli embedding dei token usano Q4_K e
-la proiezione finale usa Q6_K.
+Gli [ID selezionati](../../terminal/recipe/layers.csv) usano i seguenti pesi Mix-256G.
+L'[elenco degli intervalli](../../terminal/recipe/experts-256g.csv) riporta file, posizione, lunghezza,
+tipo e SHA-256 di ciascuna matrice. Servono 1.143 letture per raccogliere gate, up e down dei 381 esperti.
+
+| Gate e up dei selezionati | Down | Esperti |
+| --- | --- | ---: |
+| IQ3_XXS | IQ3_XXS | 97 |
+| MXFP4 | MXFP4 | 70 |
+| IQ3_XXS | MXFP4 | 51 |
+| IQ3_XXS | IQ3_S | 46 |
+| IQ2_S | IQ3_XXS | 45 |
+| IQ3_XXS | IQ2_S | 16 |
+| IQ3_S | MXFP4 | 8 |
+| MXFP4 | IQ3_S | 8 |
+
+I 40 condivisi usano Q6_K per gate e down e Q8_0 per up. Il router è F32.
+Gli embedding dei token usano Q4_K e la proiezione finale usa Q6_K.
 
 CUDA 0 ospita i layer 0–19, i tre blocchi di DSpark e la visione. CUDA 1 ospita i layer 20–39 e la proiezione
 finale. Il [profilo degli esperti](../../terminal/recipe/expert-scores.json) aiuta a scegliere i pesi da tenere
 su ciascuna scheda. Il router continua a decidere quali esperti eseguire. Vedi la [tabella dei layer](../../terminal/recipe/layers.csv)
-e le [misure](OPTMIZATION.it.md).
-
-## Quanto cambia con la quantizzazione
-
-[OrcaRouter](https://huggingface.co/orcarouter/DeepSeek-V4.1-Flash-1214-abliterated-GGUF#pick-a-build)
-ha confrontato Mix-128G con una conversione senza perdite dello stesso modello modificato su 32 finestre
-da 2.048 token di WikiText-2. Il token successivo più probabile coincide nel **79,58%** dei casi.
-La perplessità sale del **44,4%**. Questi dati riguardano la previsione del testo su quel campione.
-Per Python vedi i [dieci compiti con OpenCode](LEZIONI.it.md) e i [controlli eseguiti](../../benchmarks/README.md).
+e le [ottimizzazioni](../optimizations/README.it.md).

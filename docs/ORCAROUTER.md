@@ -2,29 +2,41 @@
 
 [Italiano](lang/ORCAROUTER.it.md) · [Model card](https://huggingface.co/orcarouter/DeepSeek-V4.1-Flash-1214-abliterated-GGUF)
 
-This build of Strata runs **Mix-128G** with one Threadripper 1920X, 128 GiB of RAM, a 512 GB NVMe drive
-and two 16 GiB RTX 4060 Ti cards. OrcaRouter edited the checkpoint to reduce refusals. Answers still
+Strata runs one Mix-128G backbone with [selected Mix-256G experts](EXPERTS.md) and the two
+original DeepSeek Engram tables. See the [machine we used](hardware/README.md).
+OrcaRouter edited the checkpoint to reduce refusals. Answers still
 depend on the prompt, the template and the weights.
 
 ## Which files to keep
 
 [Request access](https://huggingface.co/orcarouter/DeepSeek-V4.1-Flash-1214-abliterated-GGUF)
 and follow the [installation guide](INSTALL.md#put-the-files-together). The [file list](../terminal/recipe/weights.json)
-pins the download revision, length and SHA-256 of every file. The seven files take **234,049,771,552 bytes**
-(217.98 GiB) on disk.
+pins the download revision, length and SHA-256 of every file. The nine files take **332,882,437,320 bytes**
+(310.02 GiB) on disk.
 
 | Files | Contents | Size |
 | --- | --- | ---: |
 | Parts 1, 3, 4 and 5 | Tokenizer, chat template and main weights | 106.148 GiB |
-| Part 2 | IQ4_NL Engram table for layers 1 and 14 | 103.000 GiB |
+| Selected Mix-256G matrices | 40 shared experts and 341 routed experts | 5.918 GiB |
+| [DeepSeek layers 1 and 14](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214) | Original MXFP8 Engram tables | 189.127 GiB |
 | OrcaRouter BF16 projector | Vision | 0.905 GiB |
 | [ISTA-DASLab DSpark](https://huggingface.co/ISTA-DASLab/DeepSeek-V4.1-Flash-1214-GSQ-RCO-GGUF#speculative-decoding) | MXFP4 draft predictor | 7.922 GiB |
 
-Put all five parts and the projector in the same folder. The engine reads the Engram rows it needs
-from part 2 on NVMe. Keep just the draft file under `dspark/` in that folder. Strata uses it to propose
-tokens and checks them with Mix-128G. Only the main model appears in the model list.
+Keep the four main parts and the BF16 projector together. The original two Engram files go in
+`engram-1214-mxfp8/`. Strata reads only the requested rows and their E8M0 scales. The GGUF gate
+and key/value projections still come from OrcaRouter.
 
-To check the files from the checkout, set `weights` to the folder containing part 1. This reads all seven files once.
+Use the BF16 projector from the [abliterated checkpoint](https://huggingface.co/orcarouter/DeepSeek-V4.1-Flash-1214-abliterated-GGUF).
+OrcaRouter changed the image entry point and the image markers. The GGUF has 32 vision blocks
+and keeps the projector weights in BF16 and the biases in F32.
+
+Leave the [DSpark file](https://huggingface.co/ISTA-DASLab/DeepSeek-V4.1-Flash-1214-GSQ-RCO-GGUF#speculative-decoding)
+in `dspark/`. It holds the three draft blocks of DeepSeek 1214. Each block runs one shared expert
+and three of its own 128 routed experts. The routed weights keep the original MXFP4 format.
+The shared matrices use BF16. The Mix-256G file changes only the 40 main layers. Strata checks
+each proposal with the main model. The server lists one model.
+
+To check the files from the checkout, set `weights` to the folder containing part 1. This reads all nine files once.
 
 ```sh
 weights=/path/to/deepseek41-orcarouter
@@ -40,7 +52,8 @@ share up to 393,216 tokens within the space left by the prompt. Prefill runs in 
 ## Which experts run
 
 Each of the 40 layers has 384 routed experts. The router selects six per token. One shared expert also runs.
-We read the types from the GGUF headers. Layer numbers start at zero.
+The first table covers the 15,019 routed experts that keep their Mix-128G weights. We read the types
+from the GGUF headers. Layer numbers start at zero.
 
 | Routed gate and up | Routed down | Layers | Count |
 | --- | --- | --- | ---: |
@@ -50,18 +63,25 @@ We read the types from the GGUF headers. Layer numbers start at zero.
 | IQ1_S | IQ2_XXS | 25, 33 | 2 |
 | IQ1_M | IQ2_XXS | 28 | 1 |
 
-Across the 120 routed matrices, 105 use IQ1_S, 12 use IQ1_M and three use IQ2_XXS. The router is F32.
-All three shared expert matrices use Q5_K in every layer. Token embeddings use Q4_K and the output head uses Q6_K.
+The [selected IDs](../terminal/recipe/layers.csv) use the following Mix-256G weights.
+The [range list](../terminal/recipe/experts-256g.csv) records a file part, offset, length, type and SHA-256
+for each matrix. It takes 1,143 reads to collect the gate, up and down matrices for 381 experts.
+
+| Selected gate and up | Selected down | Experts |
+| --- | --- | ---: |
+| IQ3_XXS | IQ3_XXS | 97 |
+| MXFP4 | MXFP4 | 70 |
+| IQ3_XXS | MXFP4 | 51 |
+| IQ3_XXS | IQ3_S | 46 |
+| IQ2_S | IQ3_XXS | 45 |
+| IQ3_XXS | IQ2_S | 16 |
+| IQ3_S | MXFP4 | 8 |
+| MXFP4 | IQ3_S | 8 |
+
+All 40 shared experts use Q6_K for gate and down and Q8_0 for up. The router is F32.
+Token embeddings use Q4_K and the output head uses Q6_K.
 
 CUDA 0 takes layers 0–19, the three draft blocks and vision. CUDA 1 takes layers 20–39 and the output head.
 The [expert profile](../terminal/recipe/expert-scores.json) helps choose which weights to keep on each card.
 The router still decides which experts run. See the [layer list](../terminal/recipe/layers.csv)
-and the [measurements](../OPTMIZATION.md).
-
-## How much changes with quantization
-
-[OrcaRouter](https://huggingface.co/orcarouter/DeepSeek-V4.1-Flash-1214-abliterated-GGUF#pick-a-build)
-compared Mix-128G with a lossless conversion of the same edited checkpoint on 32 windows of 2,048 tokens
-from WikiText-2. The most likely next token agreed **79.58%** of the time. Perplexity rose **44.4%**.
-Those measurements cover text prediction on that sample. For Python, see the [ten OpenCode tasks](LESSONS.md)
-and [the checks we ran](../benchmarks/README.md).
+and the [optimizations](optimizations/README.md).

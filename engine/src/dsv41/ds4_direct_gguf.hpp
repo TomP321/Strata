@@ -19,11 +19,19 @@ struct DirectTensor {
     std::vector<int64_t> shape;  // outermost first (row-major [out, in])
 };
 
+// One replacement for an existing router index. The three matrices are in gate, up, down order.
+struct ExpertOverride {
+    int layer = -1, expert = -1;
+    int type[3] = {};
+    DirectTensor matrix[3];
+};
+
 struct DirectPackData {
     std::string model_dir;
     std::unordered_map<std::string, std::string> kv;
     std::vector<std::string> files;  // absolute paths (or relative to model_dir)
     std::unordered_map<std::string, DirectTensor> tensors;
+    std::vector<ExpertOverride> overrides;
     int eg_vocab = 0, eg_layers = 0, eg_ngram = 0, eg_heads = 0, eg_hd = 0, eg_pad = 0;
     std::vector<int32_t> eg_map;
     std::vector<int64_t> eg_mult, eg_primes, eg_off;
@@ -33,6 +41,7 @@ struct DirectPackData {
 };
 
 struct DirectLoadRequest {
+    std::string expert_overlay;    // optional: validated GGUF of replacements, separate from the main shards
     std::string model_path;        // single .gguf file, any shard of a split GGUF, or directory of .gguf shards
     std::string engram_path;       // optional: safetensors dir/file(s), Q8_0 GGUF, IQ4_NL GGUF, or MXFP8 GGUF
     std::string engram_meta_path;  // optional: GGUF carrying Engram hash metadata (if omitted from model shards)
@@ -45,6 +54,8 @@ struct DirectLoadRequest {
 
 /// Populate DirectPackData directly from GGUF / safetensors files (zero temp files, zero ggml).
 bool load_direct_gguf(const DirectLoadRequest& req, DirectPackData& out, std::string& err);
+
+bool load_expert_overlay(const std::string& path, DirectPackData& out, std::string& err);
 
 /// Helper: true if path looks like an absolute path on POSIX or Windows.
 bool ds4_is_abs_path(const std::string& p);

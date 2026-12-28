@@ -8,15 +8,6 @@
     "component": "model",
     "required": true
   },
-  "DeepSeek-V4.1-Flash-1214-abliterated-Mix-128G-00002-of-00005.gguf": {
-    "sha256": "d90a83136e818002f95a8d57025748b87dcb2566a1572cd519f3f1a9db108277",
-    "bytes": 110595290592,
-    "repo": "orcarouter/DeepSeek-V4.1-Flash-1214-abliterated-GGUF",
-    "revision": "5eb4c98642af002456366f559d3b27419d2cc53b",
-    "path": "Mix-128G/DeepSeek-V4.1-Flash-1214-abliterated-Mix-128G-00002-of-00005.gguf",
-    "component": "model",
-    "required": true
-  },
   "DeepSeek-V4.1-Flash-1214-abliterated-Mix-128G-00003-of-00005.gguf": {
     "sha256": "6d9b7eee64e56d480bc817652966587364d746e5feb94ab9f9d469da02c701cb",
     "bytes": 47934927328,
@@ -61,5 +52,40 @@
     "path": "dspark-DeepSeek-V4.1-Flash-1214-MXFP4.gguf",
     "component": "dspark",
     "required": true
+  },
+  "experts-256g/d3a17a91566735b2357a2ecc07b22d66897ec7b0410d9c39a7c452909d9ef539.gguf": {
+    "sha256": "d3a17a91566735b2357a2ecc07b22d66897ec7b0410d9c39a7c452909d9ef539",
+    "bytes": 6354878784,
+    "component": "experts",
+    "required": true,
+    "repo": "orcarouter/DeepSeek-V4.1-Flash-1214-abliterated-GGUF",
+    "revision": "5eb4c98642af002456366f559d3b27419d2cc53b",
+    "path": "Mix-256G",
+    "ranges_sha256": "27d2a28a6a5d4c751fde24a8f7ab32bc9eeb7057e5eebe2ac0e5136bcede64dc",
+    "parts": {
+      "3": 46798562592,
+      "4": 47706985792,
+      "5": 46565998336,
+      "6": 47857178816,
+      "7": 46145195616
+    }
+  },
+  "engram-1214-mxfp8/model-00047-of-00048.safetensors": {
+    "sha256": "d2f2b00b1913d0c508acee1c04051c648ce9dcf4e0328702fc5f0ed4d14dc7bf",
+    "bytes": 101535150936,
+    "component": "engram",
+    "required": true,
+    "repo": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "revision": "1589ebaad349c28fa53ee02584ff0b48c1728522",
+    "path": "model-00047-of-00048.safetensors"
+  },
+  "engram-1214-mxfp8/model-00048-of-00048.safetensors": {
+    "sha256": "56f2a0e34e77d02ced3a9a25569283b1836dd0480faeb5c26811d9fdb70e9ead",
+    "bytes": 101537926640,
+    "component": "engram",
+    "required": true,
+    "repo": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "revision": "1589ebaad349c28fa53ee02584ff0b48c1728522",
+    "path": "model-00048-of-00048.safetensors"
   }
 }

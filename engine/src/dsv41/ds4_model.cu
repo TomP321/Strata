@@ -433,6 +433,7 @@ struct Pack {
     std::vector<std::string> files;
     std::vector<os::fd_t> fds;
     std::unordered_map<std::string, Tensor> t;
+    std::vector<ExpertOverride> overrides;
     int eg_vocab = 0, eg_layers = 0, eg_ngram = 0, eg_heads = 0, eg_hd = 0, eg_pad = 0;
     std::vector<int32_t> eg_map;
     std::vector<int64_t> eg_mult, eg_primes, eg_off;
@@ -492,6 +493,7 @@ struct Pack {
     bool load_direct(const Options& opt, std::string& err) {
         DirectLoadRequest req;
         req.model_path = opt.model;
+        if (const char* path = std::getenv("DS4_EXPERT_OVERLAY")) req.expert_overlay = path;
         req.engram_path = opt.engram;
         req.engram_meta_path = opt.engram_meta;
         req.dspark_path = opt.dspark_gguf;
@@ -505,6 +507,7 @@ struct Pack {
         model_dir = std::move(data.model_dir);
         kv = std::move(data.kv);
         files = std::move(data.files);
+        overrides = std::move(data.overrides);
         t.clear();
         t.reserve(data.tensors.size());
         for (auto& [name, dt] : data.tensors) {
@@ -1019,6 +1022,8 @@ struct Layer {
     int n_vram = 0;
     bool cpu_only = false;   // a role's type has no device kernel: every expert of this layer is the CPU lane's
     uint8_t* vram_base = nullptr;
+    gg::ExpertMix mix;
+    std::vector<const ExpertOverride*> fixed;   // permanent slots, in the order of the spans
     std::vector<int> slot;                      // expert -> VRAM slot or -1
     std::vector<int> ram;                       // expert -> RAM-tier slot or -1 (a GGUF's in-place experts; empty: none)
     std::vector<uint8_t*> host;                 // expert -> host (non-null: on the CPU lane; its halves in hh)
@@ -1828,6 +1833,19 @@ struct Model::Impl {
     int xin_n = std::getenv("DS4_XIN_N") ? std::atoi(std::getenv("DS4_XIN_N")) : 1024;
     std::array<int, 64> xin_got{};
     std::FILE* trace_f = std::getenv("DS4_TRACE") != nullptr ? std::fopen(std::getenv("DS4_TRACE"), "wb") : nullptr;
+    // Optional calibration. Write only the layer, phase, row count, picks and their weights.
+    // The test runner delimits the cases. A speculative window includes all its evaluated rows.
+    std::FILE* routes = nullptr;
+    void record_picks(int il, bool prompt, int rows, int k, const int* ids, const float* w) {
+        const int32_t hdr[4] = {il, prompt ? 1 : 0, rows, k};
+        std::lock_guard<std::mutex> lk(dump_mu);
+        std::fwrite(hdr, sizeof(int32_t), 4, routes);
+        for (int t = 0; t < rows; ++t) {
+            std::fwrite(ids + t * kPicks, sizeof(int), (size_t) k, routes);
+            std::fwrite(w + t * kPicks, sizeof(float), (size_t) k, routes);
+        }
+        std::fflush(routes);
+    }
     struct ProfMark {
         int dev;
         cudaEvent_t ev;
@@ -2248,6 +2266,7 @@ struct Model::Impl {
         }
         quit.store(true);
         if (service.joinable()) service.join();
+        if (routes) std::fclose(routes);
         if (store_bg.joinable()) store_bg.join();   // (the store's background fill: it checks quit between its pieces)
         {
             std::lock_guard<std::mutex> lk(pf_mu);
@@ -2352,7 +2371,8 @@ struct Model::Impl {
     }
     // VRAM slot s of layer l, member x's part of it: u bytes a slot in its own allocation, the tail's xstep apart
     static uint8_t* sat(const Layer& l, const Layer& x, int s, size_t u) {
-        return s < l.n_main ? x.vram_base + (size_t) s * u : x.xbase + (size_t) (s - l.n_main) * x.xstep;
+        if (const auto* span = x.mix.at(s)) return span->base + (size_t) (s - span->first) * span->stride;
+        return s < l.n_main ? x.vram_base + (size_t) (s - x.mix.count) * u : x.xbase + (size_t) (s - l.n_main) * x.xstep;
     }
     // the members of a group of nm that take heads: the most the heads and the wo_a groups split among evenly (64
     // heads and 8 groups: 9 -> 8, 7 or 6 -> 4, 5 -> 4, 3 -> 2); the first members the rest, only their FFN share
@@ -3022,6 +3042,17 @@ struct Model::Impl {
     // ---- loading
     bool load(const Options& opt, std::string& err) {
         o = opt;
+        if (const char* path = std::getenv("DS4_EXPERT_TRACE")) {
+            routes = std::fopen(path, "wbx");
+            if (!routes) {
+                err = "cannot create new expert trace";
+                return false;
+            }
+        }
+        if (std::getenv("DS4_EXPERT_OVERLAY") && o.model.empty()) {
+            err = "expert overlays require a GGUF model";
+            return false;
+        }
         const double t0 = now_ms();
         if (!o.model.empty()) {
             if (!pk.load_direct(o, err)) return false;
@@ -4029,6 +4060,7 @@ struct Model::Impl {
         }
         // the experts: VRAM slots in what each device has left (after the PCIe lane's staging slots), the rest on the host
         if (!lane_alloc(err)) return false;
+        if (!pk.overrides.empty() && !plan_overrides(err)) return false;
         if (!place_experts(err)) return false;
         if (!load_experts(err)) return false;
         if (pk.gguf) make_pools();
@@ -5459,13 +5491,25 @@ struct Model::Impl {
     bool run_vram(Dev& d, Chunk& c, const Layer& L0, const Layer& l, const Layer& x, const int* b, int i0, int i1, int T,
                   std::string& err) {
         const int m = std::min(i1, L0.n_main), t0 = std::max(i0, L0.n_main);
-        if (i0 < m && !run_set(d, c, l, x.vram_base, 0, unit(x), c.bounds, b, i0, m, T, err)) return false;
+        const bool same = x.mix.spans.size() == 1 && x.mix.spans[0].stride == unit(x) &&
+                          x.mix.spans[0].lay.K[0] == l.lay.K[0] && x.mix.spans[0].lay.K[2] == l.lay.K[2];
+        if (same && i0 < m) {
+            if (!run_set(d, c, l, x.mix.spans[0].base, 0, unit(x), c.bounds, b, i0, m, T, err)) return false;
+            i0 = m;
+        }
+        for (const auto& span : x.mix.spans) {
+            const int end = std::min(m, span.first + span.count);
+            if (i0 < end && !run_set(d, c, l, span.base, span.first, span.stride, c.bounds, b, i0, end, T, err, &span.lay))
+                return false;
+            i0 = std::max(i0, end);
+        }
+        if (i0 < m && !run_set(d, c, l, x.vram_base, x.mix.count, unit(x), c.bounds, b, i0, m, T, err)) return false;
         return t0 >= i1 || run_set(d, c, l, x.xbase, L0.n_main, x.xstep, c.bounds, b, t0, i1, T, err);
     }
     // the experts [i0, i1) of a sorted set (blobs at wbase + i * stride; bounds b on the host, d_bounds on the device)
     // over the chunk's rows, in pieces of at most C rows, each added into acc in pick order
     bool run_set(Dev& d, Chunk& c, const Layer& l, const uint8_t* wbase, int wb0, size_t stride, const int* d_bounds,
-                 const int* b, int i0, int i1, int T, std::string& err) {
+                 const int* b, int i0, int i1, int T, std::string& err, const x3::ExpertLayout* layout = nullptr) {
         const int D = g.dim, FF = l.ffn;
         while (i0 < i1) {
             int j = i0 + 1;
@@ -5477,7 +5521,7 @@ struct Model::Impl {
                 x3::SetArgs sa;
                 sa.wbase = wbase + (size_t) (i0 - wb0) * stride;   // (wbase: set member wb0's blob)
                 sa.stride = stride;
-                sa.lay = l.nm > 1 ? l.hlay : l.lay;
+                sa.lay = layout ? *layout : l.nm > 1 ? l.hlay : l.lay;
                 sa.n_exp = j - i0;
                 sa.bounds = d_bounds + i0;
                 sa.row0 = a;
@@ -5783,12 +5827,14 @@ struct Model::Impl {
     void set_vm(Layer& l, int e, int slot) {
         uint8_t* b = sat(l, l, slot, l.blob);
         if (l.lay.fmt == gg::kFmtMXFP4) {
+            const auto* span = l.mix.at(slot);
+            const auto& layout = span ? span->lay : l.lay;
             for (int r = 0; r < 3; ++r) {
                 x3::Mat& m = l.vm[(size_t) e][(size_t) r];
                 m = x3::Mat{};
-                m.K = gg::expert_type(l.lay, r);   // (a low-bit type: its GEMV, ds4_iq's)
+                m.K = gg::expert_type(layout, r);   // (a low-bit type: its GEMV, ds4_iq's)
                 m.fmt = m.K == gg::kTypeMXFP4 ? gg::kFmtMXFP4 : gg::kFmtGG;
-                m.raw = b + l.lay.trellis[r];
+                m.raw = b + layout.trellis[r];
                 m.k = r < 2 ? g.dim : g.ff;
                 m.n = r < 2 ? g.ff : g.dim;
             }
@@ -5869,6 +5915,56 @@ struct Model::Impl {
         std::memcpy(blob + l.lay.trellis[2] + (size_t) (f0 / 16) * row, src + x.hlay.trellis[2], (size_t) (fn / 16) * row);
         std::memcpy(blob + l.lay.suh[2] + (size_t) f0 * 2, src + x.hlay.suh[2], (size_t) fn * 2);
         if (m == 0) std::memcpy(blob + l.lay.svh[2], src + x.hlay.svh[2], (size_t) g.dim * 2);
+    }
+
+    // One layer belongs to one device on this build. Group the few permanent slots by layout so
+    // each group can reuse the same tile kernels as a whole GGUF layer. Never change a router id.
+    bool plan_overrides(std::string& err) {
+        if (g.nl != 40 || g.dim != 5120 || g.ff != 2304 || g.n_exp != 384 || !pk.gguf || store || store_gb() > 0) {
+            err = "expert overlays require the Mix-128G geometry and no SSD expert cache";
+            return false;
+        }
+        for (const auto& w : pk.overrides) {
+            auto& l = L[(size_t) w.layer];
+            if (l.mtp || l.nm != 1 || l.cpu_only || l.k_exp != 6 || l.n_exp != 384 ||
+                l.lay.fmt != gg::kFmtMXFP4 || w.type[0] != w.type[1]) {
+                err = "expert overlays require six picks and one device per trunk layer";
+                return false;
+            }
+            l.fixed.push_back(&w);
+        }
+        for (auto& l : L) {
+            if (l.fixed.empty()) continue;
+            auto& mix = l.mix;
+            std::stable_sort(l.fixed.begin(), l.fixed.end(), [](const ExpertOverride* a, const ExpertOverride* b) {
+                return std::tie(a->type[0], a->type[2]) < std::tie(b->type[0], b->type[2]);
+            });
+            for (const auto* w : l.fixed) {
+                if (mix.spans.empty() || mix.spans.back().lay.K[0] != w->type[0] || mix.spans.back().lay.K[2] != w->type[2]) {
+                    gg::ExpertSpan span;
+                    span.lay.fmt = gg::kFmtMXFP4;
+                    span.first = mix.count;
+                    for (int r = 0; r < 3; ++r) {
+                        const int ty = w->type[r];
+                        const int k = r == 2 ? g.ff : g.dim, n = r == 2 ? g.dim : g.ff;
+                        const size_t bytes = n * gg::type_row_bytes(ty, k);
+                        if (!gg::type_on_device(ty) || !gg::type_on_chunk(ty) || bytes != w->matrix[r].bytes ||
+                            (ty != gg::kTypeMXFP4 && !gg::iq::f16_rows_ok(ty))) {
+                            err = "expert overlay has an unsupported layout at " + l.name;
+                            return false;
+                        }
+                        span.lay.K[r] = ty;
+                        span.lay.trellis[r] = span.stride;
+                        span.stride += align256(bytes);
+                    }
+                    mix.spans.push_back(span);
+                }
+                ++mix.count;
+                ++mix.spans.back().count;
+                mix.bytes += mix.spans.back().stride;
+            }
+        }
+        return true;
     }
 
     bool place_experts(std::string& err) {
@@ -5963,6 +6059,17 @@ struct Model::Impl {
                 budget = capped;
                 room = std::max(0.0, room - std::min(budget, all) * nm);
             }
+            // The regular budget already counts one base blob per slot. Charge only the
+            // difference. An overlay that cannot stay in the permanent slots fails at load.
+            double extra = 0;
+            for (const auto& l : L)
+                if (l.grp == (int) gi && l.mix.count)
+                    extra += std::max(0.0, (double) l.mix.bytes - (double) l.mix.count * unit(l));
+            if (extra > budget) {
+                err = "expert overlay exceeds the device budget";
+                return false;
+            }
+            budget -= extra;
             double want = 0, want_mtp = 0;
             for (const Layer& l : L) {
                 if (l.grp != (int) gi || l.cpu_only) continue;
@@ -6156,6 +6263,11 @@ struct Model::Impl {
             std::iota(order.begin(), order.end(), 0);
             const uint32_t* p = prof.data() + (size_t) l.il * g.n_exp;
             std::stable_sort(order.begin(), order.end(), [&](int a, int b) { return p[a] > p[b]; });
+            if (l.mix.count) {
+                std::vector<int> rank((size_t) l.n_exp, l.mix.count);
+                for (int i = 0; i < l.mix.count; ++i) rank[(size_t) l.fixed[(size_t) i]->expert] = i;
+                std::stable_sort(order.begin(), order.end(), [&](int a, int b) { return rank[a] < rank[b]; });
+            }
             l.slot.assign((size_t) l.n_exp, -1);
             l.host.assign((size_t) l.n_exp, nullptr);
             // a layer with experts on both sides keeps one VRAM slot free for the cache's swaps
@@ -6176,19 +6288,33 @@ struct Model::Impl {
             // (the last n_tail slots - the coldest of them, and the cache's spare - in the device's tail region)
             l.n_main = l.n_slots - std::min(l.n_slots, n_tail[(size_t) (&l - &L[0])]);
             l.pv_n = l.n_slots;
+            if (l.mix.count > std::min(l.n_main, l.n_vram)) {
+                err = "expert overlay: layer " + std::to_string(l.il) + " needs " + std::to_string(l.mix.count) +
+                      " fixed slots, has " + std::to_string(std::min(l.n_main, l.n_vram));
+                return false;
+            }
             for (int m = 0; m < l.nm && l.n_main > 0; ++m) {
                 Layer& x = member(l, m);
                 Dev& d = devs[(size_t) x.dev];
                 cudaSetDevice(d.id);
                 void* v = nullptr;
-                if (cudaMalloc(&v, (size_t) l.n_main * unit(x)) != cudaSuccess) {
+                const size_t bytes = x.mix.bytes + (size_t) (l.n_main - x.mix.count) * unit(x);
+                if (cudaMalloc(&v, bytes) != cudaSuccess) {
                     err = "cudaMalloc of layer " + std::to_string(l.il) + "'s " + std::to_string(l.n_main) +
                           " experts on CUDA" + std::to_string(d.id) + " failed";
                     return false;
                 }
                 d.allocs.push_back(v);
-                d.experts += (size_t) l.n_main * unit(x);
+                d.experts += bytes;
                 x.vram_base = (uint8_t*) v;
+                for (auto& span : x.mix.spans) {
+                    span.base = x.vram_base;
+                    x.vram_base += span.stride * span.count;
+                    if (o.verbose)
+                        std::fprintf(stderr, "ds4: overlay CUDA%d layer %d: %d fixed slots %s/%s/%s, %zu bytes each\n",
+                                     d.id, x.il, span.count, gg::type_name(span.lay.K[0]), gg::type_name(span.lay.K[1]),
+                                     gg::type_name(span.lay.K[2]), span.stride);
+                }
             }
             l.heat.assign((size_t) l.n_exp, 0.0f);
             {   // the profile as the starting heat: its counts scaled to ~512 hits a layer
@@ -6294,6 +6420,7 @@ struct Model::Impl {
         size_t maxb = 0;
         for (const Layer& l : L) {
             maxb = std::max(maxb, l.blob);
+            for (const auto& span : l.mix.spans) maxb = std::max(maxb, span.stride);
             for (int e = 0; e < l.n_exp; ++e)
                 if (l.slot[(size_t) e] >= 0) jobs.push_back({l.il, e});
         }
@@ -6319,13 +6446,24 @@ struct Model::Impl {
                     if (i >= jobs.size() || failed.load()) break;
                     const Layer& l = L[(size_t) jobs[i].layer];
                     const int e = jobs[i].e;
-                    bool ok = stage != nullptr && stage2 != nullptr && read_mx(l, e, stage);
+                    const int slot = l.slot[(size_t) e];
+                    const auto* span = l.mix.at(slot);
+                    const size_t bytes = span ? span->stride : unit(l);
+                    bool ok = stage && stage2;
+                    if (ok && span) {
+                        const auto& w = *l.fixed[(size_t) slot];
+                        ok = w.expert == e;
+                        for (int r = 0; ok && r < 3; ++r) {
+                            const auto& mat = w.matrix[r];
+                            ok = pk.read_at(mat.file, mat.off, mat.bytes, stage + span->lay.trellis[r]);
+                        }
+                    } else if (ok) ok = read_mx(l, e, stage);
                     for (int m = 0; m < l.nm && ok; ++m) {   // (a group: each member its part)
                         const Layer& x = member(l, m);
                         cudaSetDevice(devs[(size_t) x.dev].id);
                         if (l.nm > 1) blob_to_half(l, stage, m, stage2);
                         ok = cudaMemcpy(sat(l, x, l.slot[(size_t) e], unit(l)), l.nm > 1 ? stage2 : stage,
-                                        unit(l), cudaMemcpyHostToDevice) == cudaSuccess;
+                                        bytes, cudaMemcpyHostToDevice) == cudaSuccess;
                     }
                     if (!ok) {
                         std::lock_guard<std::mutex> lk(emu);
@@ -6333,7 +6471,7 @@ struct Model::Impl {
                         failed.store(true);
                         break;
                     }
-                    const int64_t db = done_bytes.fetch_add((int64_t) l.blob) + (int64_t) l.blob;
+                    const int64_t db = done_bytes.fetch_add((int64_t) bytes) + (int64_t) bytes;
                     if (o.verbose && (i % 1024) == 0)
                         std::fprintf(stderr, "ds4: experts %zu / %zu (%.1f GB, %.2f GB/s)\n", i, jobs.size(), db / 1e9,
                                      db / 1e6 / std::max(1.0, now_ms() - t0));
@@ -10104,7 +10242,7 @@ struct Model::Impl {
                 int cold = -1;   // (of the layer's own slots: a recent slot's expert stays)
                 for (int e = 0; e < l.n_exp; ++e) {
                     const int sl = l.slot[(size_t) e];
-                    if (sl >= 0 && !(l.rc_n > 0 && sl >= l.rc_base && sl < l.rc_base + l.rc_n) &&
+                    if (sl >= l.mix.count && !(l.rc_n > 0 && sl >= l.rc_base && sl < l.rc_base + l.rc_n) &&
                         (cold < 0 || l.heat[(size_t) e] < l.heat[(size_t) cold]))
                         cold = e;
                 }
@@ -10267,6 +10405,7 @@ struct Model::Impl {
                 int tok_of[kWin * kPicks];
                 int nslots = 0;
                 std::vector<std::pair<int, int>> picks;   // (expert, t * kPicks + i), CPU-lane only
+                if (routes && !l.mtp) record_picks(li, false, T, l.k_exp, &r.ids[0][0], &r.w[0][0]);
                 if (trace_f != nullptr && !l.mtp) {   // DS4_TRACE=file: one record a route request: u8 layer, u8 T, T x k int16 expert ids
                     // DS4_TRACE_AHEAD=1: T has bit 7 set and the guesses follow: u8 na1, u8 na2, T x (na1 + na2) int16 (the
                     // next layer's likely picks by rank, then the one after's), as the lookahead made them for THIS layer's
@@ -12576,6 +12715,13 @@ struct Model::Impl {
                 for (int i = 0; i < tk; ++i) std::fwrite(hx.data() + (size_t) std::min(T - 1, i * stride) * D, 4, (size_t) D, xin_f);
                 xin_got[(size_t) l.il] += tk;
             }
+        }
+        if (mi == 0 && routes && !l.mtp) {
+            std::vector<int> ids((size_t) T * kPicks);
+            std::vector<float> weights(ids.size());
+            CK(cudaMemcpy(ids.data(), c.ridx, ids.size() * sizeof(int), cudaMemcpyDeviceToHost));
+            CK(cudaMemcpy(weights.data(), c.rw, weights.size() * sizeof(float), cudaMemcpyDeviceToHost));
+            record_picks(l.il, true, T, l.k_exp, ids.data(), weights.data());
         }
         if (mi == 0 && trace_f != nullptr && !l.mtp) {   // DS4_TRACE: a chunk's picks, u8 (layer | 0x80), u16 T, T x k int16 ids
             std::vector<int> ri((size_t) T * kPicks);
@@ -15113,7 +15259,7 @@ struct Model::Impl {
                     });
                 }
                 const double m0 = tlog2 ? now_ms() : 0.0;
-                if (mx) gg::moe_gate_up(ma, d.x, d.xg, s);
+                if (mx) gg::moe_gate_up(ma, d.x, d.xg, s, &l.mix);
                 else x3::moe_gate_up(ma, d.x, d.xg, s);
                 const double m1 = tlog2 ? now_ms() : 0.0;
                 prof_mark(d, 3);
@@ -15138,8 +15284,8 @@ struct Model::Impl {
                 if (lead && !late) wait_seq(&resps[slot].seq, sq, s);
                 const double m2 = tlog2 ? now_ms() : 0.0;
                 prof_mark(d, 4);   // With late wait, stage 5 also includes the remaining host wait.
-                if (late) gg::moe_down(ma, d.xg, d.sh_out, d.moe_out, s, &resps[slot].seq, sq);
-                else if (mx) gg::moe_down(ma, d.xg, d.sh_out, d.moe_out, s);
+                if (late) gg::moe_down(ma, d.xg, d.sh_out, d.moe_out, s, &resps[slot].seq, sq, &l.mix);
+                else if (mx) gg::moe_down(ma, d.xg, d.sh_out, d.moe_out, s, nullptr, 0u, &l.mix);
                 else x3::moe_down(ma, d.xg, d.sh_out, d.moe_out, s);
                 if (tlog2) { t_moe_gu += m1 - m0; t_moe_wait += m2 - m1; t_moe_dn += now_ms() - m2; ++t_moe_n; }
             } else {   // each distinct expert read once for the window's tokens
@@ -15185,7 +15331,7 @@ struct Model::Impl {
                 wa.n_embd = D;
                 wa.n_ff = FF;
                 wa.limit = g.lim;
-                if (!(lay.fmt == gg::kFmtMXFP4 ? gg::win_experts(wa, s) : x3::win_experts(wa, s))) {
+                if (!(lay.fmt == gg::kFmtMXFP4 ? gg::win_experts(wa, s, &l.mix) : x3::win_experts(wa, s))) {
                     err = "exl3 win_experts failed";
                     return false;
                 }
@@ -15313,6 +15459,7 @@ struct Model::Impl {
         st.gpu_wait_ms += now_ms() - tw;
         const double ph2 = phases ? now_ms() : 0.0;
         dump_sub(d, "glog", l.il, p0, T, d.glog, (size_t) T * 1024 * 4);
+        if (routes && !l.mtp) record_picks(l.il, false, T, l.k_exp, h_idx, h_w);
         dump_sub_host("ridx", l.il, p0, T, h_idx, (size_t) T * kPicks * 4);
         dump_sub_host("rw", l.il, p0, T, h_w, (size_t) T * kPicks * 4);
         dump_sub(d, "sh_out", l.il, p0, T, d.sh_out, (size_t) T * D * 4);

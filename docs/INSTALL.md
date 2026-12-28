@@ -1,19 +1,21 @@
 # Install Strata on Linux
 
-This build runs DeepSeek-V4.1-Flash-1214 Abliterated on two 16 GiB RTX 4060 Ti cards. If your model is already on
-an NVMe drive, leave it there. Strata reads it in place.
+Check the [hardware we used](hardware/README.md) for DeepSeek-V4.1-Flash-1214 Abliterated.
+If your model is already on an NVMe drive, leave it there. Strata reads it in place.
 
-These commands install one model, OrcaRouter's Mix-128G build. This release has no alternate recipe. Strata needs
-seven files, six from OrcaRouter and one DSpark draft predictor from ISTA-DASLab. The [OrcaRouter notes](ORCAROUTER.md)
-describe the build in detail.
+The [nine files](ORCAROUTER.md) belong to one model. Four OrcaRouter Mix-128G parts carry the backbone.
+The downloader collects the selected Mix-256G matrices in one small GGUF. The remaining files hold two
+MXFP8 Engram tables, the Abliterated BF16 projector and the DSpark predictor.
 
 ## What you need
 
 - Linux x86-64, an AVX2 CPU, 128 GiB of RAM and two NVIDIA RTX 4060 Ti 16 GiB cards visible as CUDA 0 and 1.
 - An NVIDIA driver and CUDA Toolkit with `nvcc`, cuBLAS and the CUDA runtime. The development machine used CUDA 13.
   The build targets `sm_89`. Use a C++20 compiler supported by your CUDA Toolkit and CMake 3.24 or newer.
-- Git, GNU patch, Python 3.10 or newer with venv and pip, Bash, a current curl (7.83.1 or later), jq, file and the usual Linux command line tools.
-- 234,049,771,552 bytes (217.98 GiB) on an NVMe drive for the seven model files. Allow space for the build, Python,
+  Setup uses `CUDACXX` when set, then `/usr/local/cuda/bin/nvcc`, then the first `nvcc` on `PATH`.
+  On machines with two toolkits, check the compiler in `engine/build/CMakeCache.txt` before rebuilding.
+- Git, GNU patch, the OpenSSL development headers and libcrypto, Python 3.10 or newer with venv and pip, Bash, a current curl (7.83.1 or later), jq, file and the usual Linux command line tools.
+- 332,882,437,320 bytes (310.02 GiB) on an NVMe drive for the nine model files. Allow space for the build, Python,
   the file cache and logs as well.
 - For a first download, request access to OrcaRouter's files on the
   [model card](https://huggingface.co/orcarouter/DeepSeek-V4.1-Flash-1214-abliterated-GGUF).
@@ -34,32 +36,37 @@ To read the shared files from a local Strata Git checkout with that commit, use
 ```text
 deepseek41-orcarouter/
   DeepSeek-V4.1-Flash-1214-abliterated-Mix-128G-00001-of-00005.gguf
-  DeepSeek-V4.1-Flash-1214-abliterated-Mix-128G-00002-of-00005.gguf
   DeepSeek-V4.1-Flash-1214-abliterated-Mix-128G-00003-of-00005.gguf
   DeepSeek-V4.1-Flash-1214-abliterated-Mix-128G-00004-of-00005.gguf
   DeepSeek-V4.1-Flash-1214-abliterated-Mix-128G-00005-of-00005.gguf
   mmproj-DeepSeek-V4.1-Flash-1214-abliterated-BF16.gguf
+  engram-1214-mxfp8/
+    model-00047-of-00048.safetensors
+    model-00048-of-00048.safetensors
+  experts-256g/
+    d3a17a91566735b2357a2ecc07b22d66897ec7b0410d9c39a7c452909d9ef539.gguf
   dspark/
     dspark-DeepSeek-V4.1-Flash-1214-MXFP4.gguf
 ```
 
 | Files | Source | Size |
 | --- | --- | ---: |
-| Five GGUF files and the BF16 projector | [OrcaRouter](https://huggingface.co/orcarouter/DeepSeek-V4.1-Flash-1214-abliterated-GGUF) | 225,543,491,520 bytes · 210.05 GiB |
+| Four GGUF files and the BF16 projector | [OrcaRouter](https://huggingface.co/orcarouter/DeepSeek-V4.1-Flash-1214-abliterated-GGUF) | 114,948,200,928 bytes · 107.05 GiB |
+| Selected Mix-256G experts | [Matrix offsets](../terminal/recipe/experts-256g.csv) | 6,354,878,784 bytes · 5.92 GiB |
+| Layers 1 and 14, MXFP8 | [DeepSeek](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214) | 203,073,077,576 bytes · 189.13 GiB |
 | DSpark MXFP4 draft predictor | [ISTA-DASLab](https://huggingface.co/ISTA-DASLab/DeepSeek-V4.1-Flash-1214-GSQ-RCO-GGUF#speculative-decoding) | 8,506,280,032 bytes · 7.92 GiB |
-| All seven files | | 234,049,771,552 bytes · 217.98 GiB |
+| All nine files | | 332,882,437,320 bytes · 310.02 GiB |
 
-OrcaRouter keeps the five GGUF files under `Mix-128G/` on Hugging Face. Here they sit at the top of the folder, next
-to the projector. The draft predictor goes in `dspark/`. The GiB figures are rounded from the byte counts.
+Part 2 of Mix-128G holds the IQ4_NL Engram tables. Skip it. The Terminal passes `--engram` for the two original
+DeepSeek files. The engine reads the rows it needs on demand. Keep the matched BF16 projector for the
+Abliterated model. Vision runs on CUDA 0. DSpark proposes tokens for the main model to verify.
 
-The second GGUF file holds the IQ4_NL Engram table. The engine reads its rows for layers 1 and 14 from the NVMe drive
-on demand. Vision uses OrcaRouter's matched BF16 projector on CUDA 0. The original Engram safetensors, the original
-vision projector and a separate `--engram` file are never loaded. The DSpark file is a draft predictor for MTP.
-The main model verifies its proposals and the server lists one model.
+The downloader reads 1,143 byte ranges from Mix-256G. It checks each matrix and the complete expert file.
+A partial file resumes at the first missing or damaged matrix. The five large donor shards can stay on Hugging Face.
 
 Use `export STRATA_MODEL_DIR=/path/to/deepseek41-orcarouter` if the folder is outside the checkout. Otherwise the
 default is `models/deepseek41-orcarouter` under the checkout. The variable takes an absolute path that points directly
-at the folder. [orcarouter-mix-128g.sha256](orcarouter-mix-128g.sha256) lists the SHA-256 digest of all seven files,
+at the folder. [orcarouter-mix-128g.sha256](orcarouter-mix-128g.sha256) lists the SHA-256 digest of all nine files,
 with paths relative to the folder.
 
 After access is approved, use a [read token](https://huggingface.co/settings/tokens) for the account
@@ -73,10 +80,10 @@ unset HF_TOKEN
 ```
 
 - `terminal/.venv/bin/python terminal/tools/strata_weights.py --download` resumes partial files and verifies every digest.
-- `terminal/.venv/bin/python terminal/tools/strata_weights.py --verify` reads all 217.98 GiB. Run it once for an existing download.
+- `terminal/.venv/bin/python terminal/tools/strata_weights.py --verify` reads all 310.02 GiB. Run it once for an existing download.
 - `terminal/strata check` checks sizes, the first GGUF, the tokenizer, the expert profile and the run config without loading the model.
 
-To check files you placed by hand with `sha256sum`, run this from the checkout. It reads all seven files once.
+To check files you placed by hand with `sha256sum`, run this from the checkout. It reads all nine files once.
 
 ```sh
 weights="${STRATA_MODEL_DIR:-models/deepseek41-orcarouter}"
@@ -91,7 +98,10 @@ and it controls placement only.
 This release serves one model and reads one folder. None of these steps deletes a file.
 
 - Update the checkout and run `./setup.sh` again so the engine and the Terminal match this release.
-- Leave an older `models/deepseek41` folder where it is. Its GGUF files, Engram safetensors and projector are no longer read.
+- Keep parts 1, 3, 4 and 5, the projector and DSpark when you already have the pinned files.
+  Compare their names and digests with the [file list](orcarouter-mix-128g.sha256). The downloader
+  checks files already in place. Allow space for the missing files, including both original Engram
+  tables and the 5.92 GiB expert file if needed.
 - Point `STRATA_MODEL_DIR` at the new folder wherever you set it, including your shell profile and the systemd unit.
   `cp -n` keeps a unit you installed earlier, so compare it with `terminal/strata-deepseek-1214.service` by hand.
 - Stop a server from the earlier release before you start this one. Under systemd, use
@@ -100,14 +110,9 @@ This release serves one model and reads one folder. None of these steps deletes 
 - Keep the older files until `terminal/strata check` passes and a first chat works. If the drive cannot hold both
   sets, move the older folder to another drive first.
 
-If you already keep the Mix-128G files in the layout used on Hugging Face, move the five GGUF files up next to the
-projector. A move within one drive is a quick rename. Then add the draft predictor to `dspark/`.
-
-```sh
-cd /path/to/deepseek41-orcarouter
-mv -n Mix-128G/*.gguf .
-mkdir -p dspark
-```
+After a successful start, look for `engram=MXFP8_SF` and `40 shared, 341 routed` in the engine log.
+Only after the checks pass, remove any superseded expert file and the unused part 2 from this model
+folder if no other service needs them. Keep all nine files in the manifest under their original names.
 
 ## Start with strata-chat
 
@@ -160,6 +165,7 @@ The server listens on loopback. Setup leaves your OpenCode configuration alone.
 ```sh
 py="$PWD/terminal/.venv/bin/python"
 "$py" -B terminal/tools/test_strata_weights.py
+"$py" -B terminal/tools/strata_experts.py --check
 lib=$("$py" -B terminal/tools/strata_runtime.py)
 (cd "$lib/terminal" && "$py" -B -m unittest serve.test_dsv41_1214 serve.test_context_overflow)
 ```
@@ -181,4 +187,4 @@ the picture. The first edit should reuse the prefix. The new picture must change
 "$py" -B terminal/tools/check_resume.py
 ```
 
-For the ten programming tasks, see [Testing Python answers with OpenCode](../benchmarks/README.md).
+See [Resuming an interrupted turn](LESSONS.md#resuming-an-interrupted-turn) for the token counts.

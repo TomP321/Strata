@@ -51,7 +51,7 @@ def check_flags(args: list[str]) -> None:
 
 
 def engine_args(cfg: dict, exe: str | None = None, *, announce: bool = True) -> list[str]:
-    """The two sides of the launch agree on the first shard, the projector and the DSpark predictor."""
+    """The engine and the Terminal agree on every file that belongs to the recipe."""
     from strata_control import user_args
 
     model = model_path(cfg)
@@ -73,7 +73,13 @@ def engine_args(cfg: dict, exe: str | None = None, *, announce: bool = True) -> 
         raise ValueError(f"This recipe keeps MTP on with {dspark}")
     if "--vision-resident" not in args:
         raise ValueError("This recipe keeps vision on the GPU")
-    return list(args)
+    engram = str(model.parent / fam.ENGRAM_DIR)
+    experts = str(model.parent / fam.EXPERT_FILE)
+    env = cfg.get("env") or {}
+    if cfg.get("dsv41_engram") != engram or env.get("DS4_EXPERT_OVERLAY") != experts or "DS4_EXPERT_TRACE" in env:
+        raise ValueError("This recipe needs the original MXFP8 Engram tables and the selected Mix-256G experts")
+    # Keep the companion path out of user_args. Its source is the recipe, as for the projector.
+    return [*args, "--engram", engram]
 
 
 def refuse(engine, req: dict) -> None:

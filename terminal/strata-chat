@@ -331,6 +331,7 @@ EOF
 
 if [ "$SERVICE" = strata-deepseek-1214 ]; then
   echo "${B}Strata${Z} · DeepSeek V4.1 Flash Abliterated Mix-128G · $URL"
+  echo "${D}Mix-256G · 341 esperti selezionati e 40 condivisi · Engram MXFP8${Z}"
   echo "${D}Una sessione · $ctx token di contesto · GPU 0 e 1${Z}"
   if jq -e '.images == true' <<<"$info" >/dev/null; then
     echo "${D}/immagine percorso per allegare una foto${Z}"

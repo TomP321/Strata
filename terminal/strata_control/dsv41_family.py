@@ -1,4 +1,4 @@
-"""strata_control/dsv41_family.py - DeepSeek-V4.1-Flash-1214-abliterated, direct Mix-128G GGUF and two companions."""
+"""strata_control/dsv41_family.py - DeepSeek-V4.1-Flash-1214-abliterated, Mix-128G, selected Mix-256G experts and MXFP8 Engram."""
 from __future__ import annotations
 
 ARCH = "deepseek41"
@@ -9,6 +9,8 @@ MODEL_ID = "deepseek-v4.1-flash-1214-abliterated-mix-128g"
 MODEL_FILE = f"{MODEL_NAME}-{DEFAULT_BUILD}-00001-of-00005.gguf"
 MMPROJ_FILE = f"mmproj-{MODEL_NAME}-BF16.gguf"
 DSPARK_FILE = "dspark/dspark-DeepSeek-V4.1-Flash-1214-MXFP4.gguf"
+ENGRAM_DIR = "engram-1214-mxfp8"
+EXPERT_FILE = "experts-256g/d3a17a91566735b2357a2ecc07b22d66897ec7b0410d9c39a7c452909d9ef539.gguf"
 VISION_CONFIG_KEY = "dsv41_mmproj"
 LAYERS = 40
 ROUTED_EXPERTS = 384

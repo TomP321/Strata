@@ -13,6 +13,9 @@
 #include <regex>
 #include <set>
 #include <sstream>
+#ifdef STRATA_EXPERT_SHA256
+#include <openssl/evp.h>
+#endif
 
 namespace fs = std::filesystem;
 
@@ -214,7 +217,7 @@ bool read_gguf_val(BinReader& r, ValType t, GgufVal& v, bool keep_strings) {
     }
 }
 
-bool parse_gguf_header(const std::string& path, GgufHeader& h, std::string& err, bool keep_vocab_strings = false) {
+bool parse_gguf_header(const std::string& path, GgufHeader& h, std::string& err, bool keep_vocab_strings = false, bool overlay = false) {
     h = GgufHeader{};
     h.path = path;
     std::FILE* f = std::fopen(path.c_str(), "rb");
@@ -245,12 +248,22 @@ bool parse_gguf_header(const std::string& path, GgufHeader& h, std::string& err,
         err = path + ": corrupt GGUF header";
         return false;
     }
+    if (overlay && (h.version != 3 || n_kv != 3 || !n_tensors || n_tensors > 3 * 40 * 385 || n_tensors % 3)) {
+        std::fclose(f);
+        err = path + ": invalid expert overlay header";
+        return false;
+    }
     for (uint64_t i = 0; i < n_kv; ++i) {
         std::string key;
         uint32_t vt = 0;
         if (!r.read_str(key) || !r.read_pod(vt)) {
             std::fclose(f);
             err = path + ": truncated GGUF metadata";
+            return false;
+        }
+        if (overlay && (vt != static_cast<uint32_t>(ValType::STRING) || h.kv.count(key))) {
+            std::fclose(f);
+            err = path + ": invalid expert overlay metadata";
             return false;
         }
         const bool keep = keep_vocab_strings && (key == "tokenizer.ggml.tokens");
@@ -1261,6 +1274,89 @@ bool ds4_is_abs_path(const std::string& p) {
     return false;
 }
 
+// The file name also enters the session identity. Check the directory and every byte before
+// registering any replacement. A partial set of three matrices must never silently use base weights.
+bool load_expert_overlay(const std::string& path, DirectPackData& out, std::string& err) {
+    auto reject = [&](const std::string& msg) { err = path + ": " + msg; return false; };
+#ifndef STRATA_EXPERT_SHA256
+    return reject("expert overlays need a build with OpenSSL");
+#else
+    const auto name = fs::path(path).filename().string();
+    if (!std::regex_match(name, std::regex("[0-9a-f]{64}\\.gguf"))) return reject("expected <sha256>.gguf");
+    std::ifstream input(path, std::ios::binary);
+    if (!input) return reject("cannot open expert overlay");
+    EVP_MD_CTX* ctx = EVP_MD_CTX_new();
+    bool ok = ctx && EVP_DigestInit_ex(ctx, EVP_sha256(), nullptr) == 1;
+    std::vector<char> buf(1 << 20);
+    while (ok && input.read(buf.data(), (std::streamsize) buf.size()).gcount() > 0)
+        ok = EVP_DigestUpdate(ctx, buf.data(), (size_t) input.gcount()) == 1;
+    unsigned char hash[EVP_MAX_MD_SIZE];
+    unsigned len = 0;
+    ok = ok && input.eof() && !input.bad() && EVP_DigestFinal_ex(ctx, hash, &len) == 1 && len == 32;
+    EVP_MD_CTX_free(ctx);
+    if (!ok) return reject("cannot read expert overlay");
+    char hex[65];
+    for (int i = 0; i < 32; ++i) std::snprintf(hex + 2 * i, 3, "%02x", (unsigned) hash[i]);
+    if (name.substr(0, 64) != hex) return reject("expert overlay SHA-256 mismatch");
+
+    GgufHeader h;
+    if (!parse_gguf_header(path, h, err, false, true)) return false;
+    if (h.kv["general.architecture"].s != "strata.experts" || h.kv["strata.experts.base"].s != "Mix-128G" ||
+        h.kv["strata.experts.source"].s != "orcarouter/DeepSeek-V4.1-Flash-1214-abliterated-GGUF@5eb4c98642af002456366f559d3b27419d2cc53b")
+        return reject("expert overlay for a different checkpoint");
+    const int file = (int) out.files.size();
+    std::map<std::pair<int, int>, ExpertOverride> entries;
+    const std::regex key(R"(blk\.(0|[1-9][0-9]?)\.expert\.(shared|0|[1-9][0-9]{0,2})\.(gate|up|down)\.weight)");
+    const char* role[] = {"w1", "w3", "w2"};
+    auto target = [&](int layer, int e, int r) {
+        const auto who = e == -1 ? "shared_experts" : "experts." + std::to_string(e);
+        return "layers." + std::to_string(layer) + ".ffn." + who + "." + role[r] + ".weight";
+    };
+    uint64_t next = 0;
+    for (const auto& t : h.tensors) {
+        std::smatch m;
+        if (t.name.size() > 64 || !std::regex_match(t.name, m, key)) return reject("unexpected expert tensor");
+        const int layer = std::stoi(m[1].str()), e = m[2] == "shared" ? -1 : std::stoi(m[2].str());
+        const int r = m[3] == "gate" ? 0 : m[3] == "up" ? 1 : 2;
+        const auto* fmt = gguf_type_desc(t.type);
+        const auto base = out.tensors.find(target(layer, e, r));
+        if (layer >= 40 || e >= 384 || !fmt || base == out.tensors.end()) return reject("unknown expert or type in " + t.name);
+        const bool shared = e == -1;
+        const bool dense = t.type == 8 || t.type == 12 || t.type == 13 || t.type == 14;
+        const bool routed = (t.type >= 10 && t.type <= 12) || (t.type >= 16 && t.type <= 23) || t.type == 29 || t.type == 39;
+        if (!(shared ? dense : routed)) return reject("unsupported matrix in " + t.name);
+        const int k = r == 2 ? 2304 : 5120, n = r == 2 ? 5120 : 2304;
+        if (t.dims.size() != 2 || t.dims[0] != (uint64_t) k || t.dims[1] != (uint64_t) n ||
+            base->second.shape != std::vector<int64_t>{n,k}) return reject("wrong dimensions in " + t.name);
+        const uint64_t bytes = (uint64_t) k / fmt->elems * fmt->bytes * n;
+        if (t.off != next || t.off > h.file_size - h.data_start || bytes > h.file_size - h.data_start - t.off)
+            return reject("gap, overlap or truncated tensor in " + t.name);
+        next += bytes;
+        auto& item = entries[{layer,e}];
+        if (item.type[r]) return reject("duplicate " + t.name);
+        item.layer = layer;
+        item.expert = e;
+        item.type[r] = (int) t.type;
+        item.matrix[r] = {fmt->name, file, h.data_start + t.off, bytes, {n,k}};
+    }
+    if (next != h.file_size - h.data_start) return reject("unexpected bytes after expert tensors");
+    for (const auto& [id, item] : entries) {
+        if (!item.type[0] || !item.type[1] || !item.type[2]) return reject("incomplete expert");
+        if (item.expert >= 0 && item.type[0] != item.type[1]) return reject("routed gate and up types must match");
+    }
+    out.files.push_back(fs::absolute(path).string());
+    size_t shared = 0;
+    for (const auto& [id, item] : entries) {
+        if (item.expert < 0) {
+            for (int r = 0; r < 3; ++r) out.tensors.at(target(item.layer, -1, r)) = item.matrix[r];
+            ++shared;
+        } else out.overrides.push_back(item);
+    }
+    std::fprintf(stderr, "ds4: expert overlay %s: %zu shared, %zu routed\n", hex, shared, entries.size() - shared);
+    return true;
+#endif
+}
+
 bool load_direct_gguf(const DirectLoadRequest& req, DirectPackData& out, std::string& err) {
     out = DirectPackData{};
     std::vector<std::string> shard_paths;
@@ -1314,6 +1410,23 @@ bool load_direct_gguf(const DirectLoadRequest& req, DirectPackData& out, std::st
         if (!register_gguf_tensors(g, fi, "layers.", o_groups, false, 0, out, err)) return false;
     }
 
+    if (!req.expert_overlay.empty()) {
+        // With the external MXFP8 tables, the IQ4_NL-only second shard can be absent.
+        // None of the four backbone shards can be omitted or exchanged with a different build.
+        const bool external = !req.engram_path.empty() && gs.size() == 4;
+        bool valid = arch == "deepseek41" && gs.size() == (external ? 4u : 5u);
+        for (size_t i = 0; valid && i < gs.size(); ++i) {
+            const int part = (int) i + 1 + (external && i != 0 ? 1 : 0);
+            const auto file = "DeepSeek-V4.1-Flash-1214-abliterated-Mix-128G-0000" + std::to_string(part) + "-of-00005.gguf";
+            valid = fs::path(gs[i].path).filename() == file;
+        }
+        if (!valid) {
+            err = "expert overlays require the OrcaRouter Mix-128G backbone and its Engram tables";
+            return false;
+        }
+        if (!load_expert_overlay(req.expert_overlay, out, err)) return false;
+    }
+
     // Track if Engram embed weight already came from the model shards
     const auto* eg_layers_v = kv_get_alias(kv, arch, "engram.layers");
     std::vector<int64_t> eg_layers = eg_layers_v ? eg_layers_v->iv : std::vector<int64_t>{};
@@ -1343,6 +1456,12 @@ bool load_direct_gguf(const DirectLoadRequest& req, DirectPackData& out, std::st
     if (out.engram_format.empty() && !eg_layers.empty()) {
         auto it = out.tensors.find("layers." + std::to_string(eg_layers[0]) + ".engram.embed.weight");
         if (it != out.tensors.end()) out.engram_format = it->second.dtype;
+    }
+
+    if (!req.expert_overlay.empty() && !req.engram_path.empty() &&
+        (out.engram_format != "MXFP8_SF" || eg_layers != std::vector<int64_t>{1, 14})) {
+        err = req.engram_path + ": the 1214 expert recipe expects MXFP8 tables at layers 1 and 14";
+        return false;
     }
 
     // Optional DSpark-3 GGUF (--dspark FILE.gguf)
@@ -1460,6 +1579,33 @@ bool load_direct_gguf(const DirectLoadRequest& req, DirectPackData& out, std::st
             static_cast<int>(of_v->iv.size()) != nl * cols) {
             err = "Engram hash metadata array sizes do not match layers x ngram x heads";
             return false;
+        }
+        if (out.engram_format == "MXFP8_SF") {
+            // The GGUF offsets are local to each layer. Every address the hashes can return
+            // needs one embedding row and a scale per 32 values in the same external shard.
+            for (int li = 0; li < nl; ++li) {
+                const auto layer = std::to_string(eg_l->iv[li]);
+                const auto key = "layers." + layer + ".engram.embed.";
+                const auto weight = out.tensors.find(key + "weight");
+                const auto scale = out.tensors.find(key + "scale");
+                int64_t rows = 0;
+                for (int j = 0; j < cols; ++j) {
+                    const size_t i = (size_t) li * cols + j;
+                    const auto off = of_v->iv[i], count = pr_v->iv[i];
+                    if (off < 0 || count <= 0 || off > INT64_MAX - count) {
+                        err = "invalid Engram offset or row count at layer " + layer;
+                        return false;
+                    }
+                    rows = std::max(rows, off + count);
+                }
+                if (rows <= 0 || hd <= 0 || hd % 32 || weight == out.tensors.end() || scale == out.tensors.end() ||
+                    weight->second.dtype != "FP8" || scale->second.dtype != "E8M0" || weight->second.file != scale->second.file ||
+                    weight->second.shape != std::vector<int64_t>{rows, hd} ||
+                    scale->second.shape != std::vector<int64_t>{rows, hd / 32}) {
+                    err = req.engram_path + ": incomplete 1214 MXFP8 Engram at layer " + layer;
+                    return false;
+                }
+            }
         }
         out.eg_vocab = static_cast<int>(vocab);
         out.eg_layers = nl;

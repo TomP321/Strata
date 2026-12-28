@@ -88,6 +88,8 @@ def run_config(base: Path, state: Path, terminal: Path, nodes: int, workers: int
     user = cfg["user_args"]
     user[user.index("{profile}")] = str(profile)
     user[user.index("--cpu-threads") + 1] = str(workers)
+    cfg["env"]["DS4_EXPERT_OVERLAY"] = str(base / fam.EXPERT_FILE)
+    cfg["dsv41_engram"] = str(base / fam.ENGRAM_DIR)
     mmproj = str(base / fam.MMPROJ_FILE)
     dspark = str(base / fam.DSPARK_FILE)
     args = ["--model", str(base / fam.MODEL_FILE), "--max-context", str(cfg.pop("context")),

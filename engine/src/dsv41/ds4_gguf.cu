@@ -551,6 +551,7 @@ __global__ void __launch_bounds__(kThreads) mx_mv_kernel(const BfJobs J) {
 // entry i, every entry's input x) or a window's groups (group g: one expert, blob grp_ptr[g], entries e = t * 8 + i at
 // grp_ent[grp_start[g] ..), entry e's input x + (e >> 3) x_stride)
 struct MxArgs {
+    iq::BlobFilter filter;
     const unsigned long long* plan_ptr;
     const unsigned long long* grp_ptr;
     const int *grp_start, *grp_ent, *n_groups;
@@ -570,13 +571,14 @@ struct MxArgs {
 __device__ __forceinline__ bool mx_group(const MxArgs& a, int grp, const uint8_t*& blob, int& m0, int& m1) {
     if (a.grp_ptr == nullptr) {
         const unsigned long long p = a.plan_ptr[grp];
-        if (p == 0ull) return false;
+        if (!a.filter.takes(p)) return false;
         blob = (const uint8_t*) p;
         m0 = grp;
         m1 = grp + 1;
         return true;
     }
     if (grp >= *a.n_groups) return false;
+    if (!a.filter.takes(a.grp_ptr[grp])) return false;
     blob = (const uint8_t*) a.grp_ptr[grp];
     m0 = a.grp_start[grp];
     m1 = a.grp_start[grp + 1];
@@ -1517,10 +1519,85 @@ void act_q8k(const float* x, int rows, int k, int8_t* q, float* d, cudaStream_t 
     check("act_q8k");
 }
 
-void moe_gate_up(const x3::MoeArgs& a, const float* x, float* h, cudaStream_t s) {
+namespace {
+// The router, the window's grouping and the final reduction still see the original six picks.
+// Each launch writes only its own picks. IQ and MXFP4 round activations differently, including
+// when a single expert uses IQ gate/up and an MXFP4 down projection.
+bool mixed_products(const ExpertMix& mix, const x3::ExpertLayout& base, MxArgs m, Scratch& sc,
+                    int groups, int rows, bool down, cudaStream_t s) {
+    const int role = down ? 2 : 0;
+    const int width = down ? m.n_ff : m.n_embd;
+    const int n = down ? (m.grp_ptr ? rows * 8 : groups) : rows;
+    const size_t ld = down ? (size_t) m.n_ff : m.x_stride;
+    const float* x = down ? m.h : m.x;
+    int8_t* q = down ? sc.hq : sc.xq;
+    float* scale = down ? sc.hd : sc.xd;
+    m.xq = sc.xq;
+    m.xd = sc.xd;
+    m.hq = sc.hq;
+    m.hd = sc.hd;
+    for (int mx = 0; mx <= 1; ++mx) {
+        bool ready = false;
+        for (int i = -1; i < (int) mix.spans.size(); ++i) {
+            const ExpertSpan& span = mix.spans[(size_t) std::max(i, 0)];
+            const auto& lay = i < 0 ? base : span.lay;
+            if ((expert_type(lay, role) == kTypeMXFP4) != (mx != 0)) continue;
+            if (!ready) {
+                (mx ? q8_quant : iq_act_quant)(x, ld, n, width, q, scale, s);
+                ready = true;
+            }
+            m.filter.first = (uintptr_t) span.base;
+            m.filter.bytes = i < 0 ? mix.bytes : span.stride * span.count;
+            m.filter.outside = i < 0;
+            if (mx) {
+                for (int r = 0; r < 3; ++r) m.tr[r] = lay.trellis[r];
+                if (down) launch_groups<DownK>(m, m.n_embd, groups, rows, s);
+                else launch_groups<GateUpK>(m, m.n_ff, groups, rows, s);
+            } else {
+                iq::Args a;
+                a.filter = m.filter;
+                a.plan_ptr = m.plan_ptr;
+                a.grp_ptr = m.grp_ptr;
+                a.grp_start = m.grp_start;
+                a.grp_ent = m.grp_ent;
+                a.n_groups = m.n_groups;
+                for (int r = 0; r < 3; ++r) a.tr[r] = lay.trellis[r];
+                a.n_embd = m.n_embd;
+                a.n_ff = m.n_ff;
+                a.limit = m.limit;
+                a.xq = m.xq;
+                a.xd = m.xd;
+                a.hq = m.hq;
+                a.hd = m.hd;
+                a.h = m.h;
+                a.part = m.part;
+                a.tg = expert_type(lay, 0);
+                a.td = expert_type(lay, 2);
+                if (!(down ? iq::down(a, groups, rows, s) : iq::gate_up(a, groups, rows, s))) {
+                    fail("expert overlay: unsupported product");
+                    return false;
+                }
+            }
+        }
+    }
+    return true;
+}
+}  // namespace
+
+void moe_gate_up(const x3::MoeArgs& a, const float* x, float* h, cudaStream_t s, const ExpertMix* mix) {
     if (!mx_geometry("moe_gate_up", a.k, a.n_embd, a.n_ff) || h == nullptr) return;
     Scratch* sc = scratch(s);
     if (sc == nullptr) return;
+    if (mix && mix->count) {
+        MxArgs m = mx_args(a.lay, a.n_embd, a.n_ff, a.limit);
+        m.plan_ptr = a.plan_ptr;
+        m.x = x;
+        m.x_stride = (size_t) a.n_embd;
+        m.h = h;
+        mixed_products(*mix, a.lay, m, *sc, a.k, 1, false, s);
+        check("mixed gate/up");
+        return;
+    }
     if (!mx_experts(a.lay)) {   // low-bit experts: ds4_iq's kernels
         iq::Args ia;
         if (!iq_args(a.lay, a.n_embd, a.n_ff, a.limit, ia, "moe_gate_up")) return;
@@ -1556,7 +1633,8 @@ void moe_down(const x3::MoeArgs& a, const float* h, const float* sh_out, float* 
     moe_down(a, h, sh_out, out, s, nullptr, 0u);
 }
 
-void moe_down(const x3::MoeArgs& a, const float* h, const float* sh_out, float* out, cudaStream_t s, const unsigned* wait_ptr, unsigned wait_val) {
+void moe_down(const x3::MoeArgs& a, const float* h, const float* sh_out, float* out, cudaStream_t s, const unsigned* wait_ptr, unsigned wait_val,
+              const ExpertMix* mix) {
     if (!mx_geometry("moe_down", a.k, a.n_embd, a.n_ff) || h == nullptr) return;
     Scratch* sc = scratch(s);
     if (sc == nullptr) return;
@@ -1566,8 +1644,11 @@ void moe_down(const x3::MoeArgs& a, const float* h, const float* sh_out, float* 
     m.part = sc->part;
     m.hq = sc->hq;
     m.hd = sc->hd;
-    (mx_experts(a.lay) ? q8_quant : iq_act_quant)(h, (size_t) a.n_ff, a.k, a.n_ff, sc->hq, sc->hd, s);
-    if (!mx_experts(a.lay)) {   // low-bit experts: ds4_iq's down, then the same combine
+    const bool mixed = mix && mix->count;
+    if (!mixed) (mx_experts(a.lay) ? q8_quant : iq_act_quant)(h, (size_t) a.n_ff, a.k, a.n_ff, sc->hq, sc->hd, s);
+    if (mixed) {
+        if (!mixed_products(*mix, a.lay, m, *sc, a.k, 1, true, s)) return;
+    } else if (!mx_experts(a.lay)) {   // low-bit experts: ds4_iq's down, then the same combine
         iq::Args ia;
         if (!iq_args(a.lay, a.n_embd, a.n_ff, a.limit, ia, "moe_down")) return;
         ia.plan_ptr = a.plan_ptr;
@@ -1608,7 +1689,7 @@ void moe_down(const x3::MoeArgs& a, const float* h, const float* sh_out, float* 
     check("moe_down");
 }
 
-bool win_experts(const x3::WinArgs& a, cudaStream_t s) {
+bool win_experts(const x3::WinArgs& a, cudaStream_t s, const ExpertMix* mix) {
     if (a.T < 1 || a.T > kMaxEnt || !mx_geometry("win_experts", a.k, a.n_embd, a.n_ff) || a.h == nullptr ||
         a.part == nullptr || a.out == nullptr) {
         std::fprintf(stderr, "ds4 gguf win_experts: not covered (T %d)\n", a.T);
@@ -1630,42 +1711,47 @@ bool win_experts(const x3::WinArgs& a, cudaStream_t s) {
     m.hq = sc->hq;
     m.hd = sc->hd;
     const int groups = a.T * a.k;   // at most (the blocks past the real count return at once)
-    const bool mx = mx_experts(a.lay);
-    iq::Args ia;
-    if (!mx) {   // low-bit experts: ds4_iq's kernels on the same groups and scratch
-        if (!iq_args(a.lay, a.n_embd, a.n_ff, a.limit, ia, "win_experts")) return false;
-        ia.grp_ptr = a.grp_ptr;
-        ia.grp_start = a.grp_start;
-        ia.grp_ent = a.grp_ent;
-        ia.n_groups = a.n_groups;
-        ia.h = a.h;
-        ia.part = a.part;
-        ia.xq = sc->xq;
-        ia.xd = sc->xd;
-        ia.hq = sc->hq;
-        ia.hd = sc->hd;
-    }
-    (mx_experts(a.lay) ? q8_quant : iq_act_quant)(a.x, a.x_stride, a.T, a.n_embd, sc->xq, sc->xd, s);
-    if (mx) {
-#if defined(STRATA_METAL)
-        // mx_gate_up_kernel on the Metal dispatch; the launch below is the fallback
-        if (!::strata::dsv41::metal_host::mx_gu(a.plan_ptr, a.grp_ptr, a.grp_start, a.grp_ent, a.n_groups,
-                                                a.lay.trellis, a.n_embd, a.n_ff, a.limit, sc->xq, sc->xd, a.h, groups))
-#endif
-            launch_groups<GateUpK>(m, a.n_ff, groups, a.T, s);
+    if (mix && mix->count) {
+        if (!mixed_products(*mix, a.lay, m, *sc, groups, a.T, false, s) ||
+            !mixed_products(*mix, a.lay, m, *sc, groups, a.T, true, s)) return false;
     } else {
-        iq::gate_up(ia, groups, a.T, s);
-    }
-    (mx_experts(a.lay) ? q8_quant : iq_act_quant)(a.h, (size_t) a.n_ff, a.T * 8, a.n_ff, sc->hq, sc->hd, s);   // (rows of picks not on the device: unused)
-    if (mx) {
+        const bool mx = mx_experts(a.lay);
+        iq::Args ia;
+        if (!mx) {   // low-bit experts: ds4_iq's kernels on the same groups and scratch
+            if (!iq_args(a.lay, a.n_embd, a.n_ff, a.limit, ia, "win_experts")) return false;
+            ia.grp_ptr = a.grp_ptr;
+            ia.grp_start = a.grp_start;
+            ia.grp_ent = a.grp_ent;
+            ia.n_groups = a.n_groups;
+            ia.h = a.h;
+            ia.part = a.part;
+            ia.xq = sc->xq;
+            ia.xd = sc->xd;
+            ia.hq = sc->hq;
+            ia.hd = sc->hd;
+        }
+        (mx_experts(a.lay) ? q8_quant : iq_act_quant)(a.x, a.x_stride, a.T, a.n_embd, sc->xq, sc->xd, s);
+        if (mx) {
 #if defined(STRATA_METAL)
-        // mx_down_kernel on the Metal dispatch; the launch below is the fallback
-        if (!::strata::dsv41::metal_host::mx_dn(a.plan_ptr, a.grp_ptr, a.grp_start, a.grp_ent, a.n_groups,
-                                                a.lay.trellis, a.n_embd, a.n_ff, sc->hq, sc->hd, a.part, groups))
+            // mx_gate_up_kernel on the Metal dispatch; the launch below is the fallback
+            if (!::strata::dsv41::metal_host::mx_gu(a.plan_ptr, a.grp_ptr, a.grp_start, a.grp_ent, a.n_groups,
+                                                    a.lay.trellis, a.n_embd, a.n_ff, a.limit, sc->xq, sc->xd, a.h, groups))
 #endif
-            launch_groups<DownK>(m, a.n_embd, groups, a.T, s);
-    } else {
-        iq::down(ia, groups, a.T, s);
+                launch_groups<GateUpK>(m, a.n_ff, groups, a.T, s);
+        } else {
+            iq::gate_up(ia, groups, a.T, s);
+        }
+        (mx_experts(a.lay) ? q8_quant : iq_act_quant)(a.h, (size_t) a.n_ff, a.T * 8, a.n_ff, sc->hq, sc->hd, s);   // (rows of picks not on the device: unused)
+        if (mx) {
+#if defined(STRATA_METAL)
+            // mx_down_kernel on the Metal dispatch; the launch below is the fallback
+            if (!::strata::dsv41::metal_host::mx_dn(a.plan_ptr, a.grp_ptr, a.grp_start, a.grp_ent, a.n_groups,
+                                                    a.lay.trellis, a.n_embd, a.n_ff, sc->hq, sc->hd, a.part, groups))
+#endif
+                launch_groups<DownK>(m, a.n_embd, groups, a.T, s);
+        } else {
+            iq::down(ia, groups, a.T, s);
+        }
     }
 #if !defined(STRATA_METAL)
     // (this port's dispatches are synchronous and nothing is published to wait for: ds4_kernels.cu's wait_seq)
@@ -1720,9 +1806,11 @@ void set_gate_up(const x3::SetArgs& sa, const float* x, int ldx, const int* row_
                  cudaStream_t s) {
     if (sa.n_exp <= 0 || sa.max_rows <= 0) return;
     if (!mx_geometry("set_gate_up", 1, sa.n_embd, sa.n_ff)) return;
-    if (!mx_experts(sa.lay)) {   // low-bit experts: ds4_iq's sets
+    if (expert_type(sa.lay, 0) != kTypeMXFP4) {
         iq::Args ia;
-        if (!iq_args(sa.lay, sa.n_embd, sa.n_ff, sa.limit, ia, "set_gate_up")) return;
+        auto lay = sa.lay;
+        if (expert_type(lay, 2) == kTypeMXFP4) lay.K[2] = lay.K[0];
+        if (!iq_args(lay, sa.n_embd, sa.n_ff, sa.limit, ia, "set_gate_up")) return;
         iq::SetArgs q = iq_set(sa);
         q.xf = x;
         q.idx = row_idx;
@@ -1781,9 +1869,11 @@ void set_gate_up(const x3::SetArgs& sa, const float* x, int ldx, const int* row_
 void set_down(const x3::SetArgs& sa, const uint16_t* h16, int ldh, float* y, int ldy, cudaStream_t s) {
     if (sa.n_exp <= 0 || sa.max_rows <= 0) return;
     if (!mx_geometry("set_down", 1, sa.n_embd, sa.n_ff)) return;
-    if (!mx_experts(sa.lay)) {   // low-bit experts: ds4_iq's sets
+    if (expert_type(sa.lay, 2) != kTypeMXFP4) {
         iq::Args ia;
-        if (!iq_args(sa.lay, sa.n_embd, sa.n_ff, sa.limit, ia, "set_down")) return;
+        auto lay = sa.lay;
+        if (expert_type(lay, 0) == kTypeMXFP4) lay.K[0] = lay.K[1] = lay.K[2];
+        if (!iq_args(lay, sa.n_embd, sa.n_ff, sa.limit, ia, "set_down")) return;
         iq::SetArgs q = iq_set(sa);
         q.xh = h16;
         q.ldx = ldh;

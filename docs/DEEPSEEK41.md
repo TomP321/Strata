@@ -1,6 +1,6 @@
 # DeepSeek-V4.1-Flash-1214 Abliterated
 
-Run `terminal/strata serve` to start **OrcaRouter Mix-128G**. The Terminal reads the same
+Run `terminal/strata serve` to start **OrcaRouter Mix-128G with selected Mix-256G experts**. The Terminal reads the same
 [run config](../terminal/recipe/deepseek-1214.json) on each start. The server listens on
 `127.0.0.1:8080` and takes one request at a time.
 
@@ -8,16 +8,18 @@ Run `terminal/strata serve` to start **OrcaRouter Mix-128G**. The Terminal reads
 
 [Allow access on Hugging Face](https://huggingface.co/orcarouter/DeepSeek-V4.1-Flash-1214-abliterated-GGUF)
 and follow the [installation instructions](INSTALL.md). The [manifest](../terminal/recipe/weights.json)
-pins the source revision, size and SHA-256 of every file. The seven files occupy **217.98 GiB**.
+pins the source revision, size and SHA-256 of every file. The nine files occupy **310.02 GiB**.
 
 | Files | Use | Size |
 | --- | --- | ---: |
-| Five OrcaRouter Mix-128G shards | Model, tokenizer, chat template and IQ4_NL Engram table | 209.15 GiB |
+| OrcaRouter Mix-128G parts 1, 3, 4 and 5 | Base weights, tokenizer and chat template | 106.15 GiB |
+| Selected Mix-256G experts | 40 shared and 341 routed | 5.92 GiB |
+| DeepSeek MXFP8 tables | Engram weights and scales | 189.13 GiB |
 | OrcaRouter BF16 projector | Pictures | 0.91 GiB |
 | ISTA-DASLab DSpark MXFP4 | Draft tokens for the same model | 7.92 GiB |
 
 Use the projector and template for the abliterated checkpoint. The engine reads the Engram rows for
-layers 1 and 14 from the second shard on the NVMe drive. [File names and layer types](ORCAROUTER.md).
+layers 1 and 14 from the two original SafeTensors files on NVMe. [File names and layer types](ORCAROUTER.md).
 
 ## What runs on each card
 
@@ -33,10 +35,10 @@ non-overlapping ranges of the 40 main layers.
 
 ## Which experts run
 
-Each layer has 384 routed experts. The F32 router selects **six per token**. A shared Q5_K expert
-also runs. The [layer table](../terminal/recipe/layers.csv) lists the gate, up and down types of
-all 40 layers. The AVX2 path batches activations that need the same IQ1_S rows. Other types use
-their own dot products.
+Each layer has 384 routed experts. The F32 router selects **six per token**. A shared expert also
+runs. Its gate and down projections use Q6_K and its up projection uses Q8_0. The [expert map](EXPERTS.md)
+lists the 341 selected IDs and all three formats by layer. The AVX2 path batches activations that need
+the same IQ1_S rows. Other types use their own dot products.
 
 DSpark proposes up to five tokens per step. Each draft block uses three of its 128 experts.
 OrcaRouter verifies the candidates. The cumulative confidence threshold of 0.50 limits how much
@@ -44,7 +46,8 @@ work to spend on a speculative window.
 
 ## Which experts stay in memory
 
-The [profile](../terminal/recipe/expert-scores.json) orders the experts to keep on the cards.
+Strata keeps 165 routed experts from Mix-256G on CUDA 0 and 176 on CUDA 1.
+The [profile](../terminal/recipe/expert-scores.json) orders the remaining experts for placement on the cards.
 The Terminal writes 43 rows of 384 little-endian 32-bit scores. In each of the last three rows
 only the first 128 entries belong to experts. The rest are zero. The Terminal checks the 66,048
 bytes against the digest in the run config. The engine reads the profile without updating it.
@@ -68,4 +71,4 @@ result. In a single session with pictures, Strata keeps the start of the turn an
 a point near the end of the prompt after the last picture. A point is usable only if the tokens up to it
 match and the same pictures occur at the same positions. A server restart clears these points.
 
-[Install](INSTALL.md) · [Coding tasks and timings](LESSONS.md) · [Moving to the Xeon](XEON_E5_2680_V4.md)
+[Install](INSTALL.md) · [Prefill, decode and reuse](LESSONS.md) · [Moving to the Xeon](XEON_E5_2680_V4.md)

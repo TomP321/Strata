@@ -20,6 +20,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <random>
 #include <string>
 #include <vector>
@@ -372,6 +373,62 @@ bool write_safetensors_bf16(const fs::path& path, const std::string& tname, uint
     return (bool) f;
 }
 
+// Mix-256G, layer 0. Exercise the real GGUF block sizes without any checkpoint data.
+void test_expert_overlay(const fs::path& tmp) {
+    using namespace strata::ds4;
+    GgufWriter w;
+    w.add_str("general.architecture", "strata.experts");
+    w.add_str("strata.experts.base", "Mix-128G");
+    w.add_str("strata.experts.source",
+              "orcarouter/DeepSeek-V4.1-Flash-1214-abliterated-GGUF@5eb4c98642af002456366f559d3b27419d2cc53b");
+    DirectPackData base;
+    base.files.push_back("base.gguf");
+    const char* role[] = {"gate", "up", "down"};
+    const char* name[] = {"w1", "w3", "w2"};
+    const uint32_t type[] = {14, 8, 14, 22, 22, 18};
+    const size_t bytes[] = {9676800, 12533760, 9676800, 3778560, 3778560, 4515840};
+    for (int i = 0; i < 6; ++i) {
+        const int r = i % 3;
+        const uint64_t k = r == 2 ? 2304 : 5120, n = r == 2 ? 5120 : 2304;
+        const std::string prefix = i < 3 ? "blk.0.expert.shared." : "blk.0.expert.324.";
+        w.add_tensor(prefix + role[r] + ".weight", {k, n}, type[i], std::vector<uint8_t>(bytes[i]));
+        const std::string layer = i < 3 ? "layers.0.ffn.shared_experts." : "layers.0.ffn.experts.324.";
+        base.tensors[layer + name[r] + ".weight"] = {"base", 0, 0, 0, {(int64_t) n, (int64_t) k}};
+    }
+    const std::string up = "layers.0.ffn.shared_experts.w3.weight";
+    const std::string down = "layers.0.ffn.experts.324.w2.weight";
+    base.tensors["layers.0.ffn.experts.323.w2.weight"] = base.tensors.at(down);
+
+    // Known digests of the zero-filled fixture and a second file with one wrong expert id.
+    const auto good = tmp / "2bd1448af8a9a22421a192b2b9751bdf506003cddc714876ca5d4f1eab818be1.gguf";
+    const auto bad = tmp / "cf74c29c54493cff88ae299a6d961e00ef0a114477ed9c056fa5e501b68d4c8e.gguf";
+    CHECK(w.write(good), "failed to write expert overlay");
+    DirectPackData out = base;
+    std::string err;
+    CHECK(load_expert_overlay(good.string(), out, err), "load_expert_overlay failed: %s", err.c_str());
+    CHECK(out.files.size() == 2 && out.overrides.size() == 1, "wrong expert count");
+    CHECK(out.tensors.at(up).file == 1 && out.tensors.at(up).bytes == bytes[1], "shared matrix missing");
+    CHECK(out.tensors.at(down).file == 0, "routed base matrix changed");
+    if (out.overrides.size() == 1) {
+        const auto& e = out.overrides[0];
+        CHECK(e.layer == 0 && e.expert == 324, "router index changed");
+        for (int r = 0; r < 3; ++r)
+            CHECK(e.type[r] == (int) type[3 + r] && e.matrix[r].file == 1 && e.matrix[r].bytes == bytes[3 + r],
+                  "wrong routed matrix %d", r);
+    }
+
+    out = base;
+    fs::rename(good, bad);
+    CHECK(!load_expert_overlay(bad.string(), out, err) && err.find("SHA-256 mismatch") != std::string::npos,
+          "accepted an overlay under the wrong digest");
+    w.tens.back().name = "blk.0.expert.323.down.weight";
+    CHECK(w.write(bad), "failed to write incomplete expert overlay");
+    CHECK(!load_expert_overlay(bad.string(), out, err) && err.find("incomplete expert") != std::string::npos,
+          "accepted matrices split across two expert ids");
+    CHECK(out.files.size() == 1 && out.overrides.empty() && out.tensors.at(up).file == 0,
+          "incomplete overlay modified base tensors");
+}
+
 void test_direct_gguf_and_3format_engram() {
     using namespace strata::ds4;
     const fs::path tmp = fs::temp_directory_path() / "strata_dsv41_direct_test";
@@ -582,9 +639,24 @@ void test_direct_gguf_and_3format_engram() {
               "1214 MXFP8 safetensors weight mismatch");
         CHECK(it_s != out.tensors.end() && it_s->second.dtype == "E8M0" && it_s->second.bytes == 48ull * 2,
               "1214 MXFP8 safetensors scale mismatch");
+        // A transposed scale table has the right byte count but addresses the wrong rows.
+        std::ifstream src(eg_mxfp8_file, std::ios::binary);
+        std::string bytes((std::istreambuf_iterator<char>(src)), std::istreambuf_iterator<char>());
+        src.close();
+        const auto shape = bytes.find("[48,2]");
+        CHECK(shape != std::string::npos, "missing MXFP8 scale shape");
+        if (shape != std::string::npos) {
+            bytes.replace(shape, 6, "[2,48]");
+            std::ofstream dst(eg_mxfp8_file, std::ios::binary | std::ios::trunc);
+            dst.write(bytes.data(), (std::streamsize) bytes.size());
+            dst.close();
+            CHECK(!load_direct_gguf(req, out, err) && err.find("incomplete 1214 MXFP8 Engram") != std::string::npos,
+                  "accepted an MXFP8 scale tensor with the wrong shape");
+        }
         std::printf("  [Direct-GGUF + Official 1214 MXFP8 Safetensors (F8_E4M3+F8_E8M0)] PASS\n");
     }
 
+    test_expert_overlay(tmp);
     fs::remove_all(tmp, ec);
 }
 

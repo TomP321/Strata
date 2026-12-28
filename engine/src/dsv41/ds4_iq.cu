@@ -640,13 +640,14 @@ __device__ __forceinline__ float swiglu(float gv, float uv, float limit) {   // 
 __device__ __forceinline__ bool group(const Args& a, int grp, const uint8_t*& blob, int& m0, int& m1) {
     if (a.grp_ptr == nullptr) {
         const unsigned long long p = a.plan_ptr[grp];
-        if (p == 0ull) return false;
+        if (!a.filter.takes(p)) return false;
         blob = (const uint8_t*) p;
         m0 = grp;
         m1 = grp + 1;
         return true;
     }
     if (grp >= *a.n_groups) return false;
+    if (!a.filter.takes(a.grp_ptr[grp])) return false;
     blob = (const uint8_t*) a.grp_ptr[grp];
     m0 = a.grp_start[grp];
     m1 = a.grp_start[grp + 1];

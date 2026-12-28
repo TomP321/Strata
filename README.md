@@ -6,11 +6,12 @@
 </p>
 
 <h3 align="center">Run DeepSeek V4.1 Flash on your own computer.</h3>
-<p align="center">Chat, code and work with images, locally.</p>
+<p align="center">Python backends, cybersecurity and AI model development.</p>
 
 <p align="center">
-  <a href="#models">Models</a> · <a href="#install"><b>Install</b></a> ·
-  <a href="#hardware">Hardware</a> · <a href="#tools">Tools</a> ·
+  <a href="#model">Model</a> · <a href="#expert-map">Expert map</a> · <a href="#install"><b>Install</b></a> ·
+  <a href="docs/hardware/README.md">Hardware</a> · <a href="docs/optimizations/README.md">Optimizations</a> ·
+  <a href="#tools">Tools</a> ·
   <a href="#help">Help</a> · <a href="#support-strata">Support</a>
 </p>
 
@@ -23,45 +24,60 @@
 
 <p align="center"><sub><b>English</b> · <a href="docs/lang/README.it.md">Italiano</a></sub></p>
 
-**One model, on two 16 GiB graphics cards.** Chat with DeepSeek-V4.1-Flash-1214 Abliterated or use it with your favorite coding tools. The Terminal in this independent build of [Strata](https://github.com/Niko1221/Strata) runs OrcaRouter's Mix-128G build with MTP drafting and reads pictures on the first card. It needs no cloud service.
+**The goal is to lose as little quality as possible to quantization** when you build Python backends,
+review a system for security issues or train an AI model. The work we had in mind includes Django and FastAPI,
+threat analysis and defense, and pre-training, post-training and fine-tuning with PyTorch and TensorFlow.
 
-## Models
+This independent build of [Strata](https://github.com/Niko1221/Strata) runs one model locally,
+**DeepSeek-V4.1-Flash-1214 Abliterated**. It uses OrcaRouter Mix-128G, takes selected experts from Mix-256G
+and reads the original DeepSeek Engram tables. The [expert map](#expert-map) shows exactly which weights changed.
+
+## Model
 
 <details>
-<summary><img src="docs/media/models/deepseek.svg" width="22" alt="" align="middle"> &nbsp;<b>DeepSeek-V4.1-Flash-1214 Abliterated</b> · OrcaRouter Mix-128G</summary>
+<summary><img src="docs/media/models/deepseek.svg" width="22" alt="" align="middle"> &nbsp;<b>DeepSeek-V4.1-Flash-1214 Abliterated</b> · Files and settings</summary>
 
 | Provider | Files | Size |
 | --- | --- | ---: |
-| **OrcaRouter · Mix-128G** | 5 GGUF files · 1 BF16 projector | 210.05 GiB |
+| **OrcaRouter · Mix-128G** | Parts 1, 3, 4 and 5 · BF16 projector | 107.05 GiB |
+| **OrcaRouter · Mix-256G** | 40 shared experts and 341 routed experts | 5.92 GiB |
+| **DeepSeek · Engram** | Two original MXFP8 tables | 189.13 GiB |
 | **ISTA-DASLab · DSpark** | MXFP4 · 1 draft predictor | 7.92 GiB |
 
-**217.98 GiB on disk** for all seven files, 234,049,771,552 bytes in all. One session, up to 1,048,576 tokens of context
+**310.02 GiB on disk** for all nine files, 332,882,437,320 bytes in all. One session, up to 1,048,576 tokens of context
 and 393,216 tokens for reasoning and the answer together, within the space left by the prompt. Reasoning starts at **Max**.
 MTP drafting is on.
 
-The second GGUF file holds the IQ4_NL Engram table. Strata reads its rows for layers 1 and 14 from the NVMe drive
-on demand. Pictures go through OrcaRouter's matched BF16 projector on the first card. The original DeepSeek-V4.1-Flash-1214
-checkpoint is upstream only. Its Engram safetensors and vision projector are never loaded, and no separate `--engram` file is used.
+The Terminal reads the original [DeepSeek Engram tables](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214)
+from the NVMe drive as layers 1 and 14 need them. The BF16 vision projector comes from the same
+Abliterated checkpoint as the main model. Pictures run on the first card.
 
 DSpark is a *draft predictor* that ISTA-DASLab publishes separately. Its three extra blocks run on the first card
 and each one selects 3 of its 128 experts. The main OrcaRouter model verifies its proposals. The server lists one model.
 
-The 40 layers are split 20 and 20 across the two cards. Each layer picks 6 of its 384 routed experts per token and
-runs one shared expert. The routed experts average 1.59 bits per weight. Their gate and up matrices use IQ1_S in 36 layers
-and IQ1_M in layers 8, 21, 28 and 31. Their down matrices use IQ1_S in 33 layers, IQ1_M in layers 19, 26, 30 and 37
-and IQ2_XXS in layers 25, 28 and 33. The shared experts use Q5_K and the router is F32. Layer numbers start at zero.
+In each layer the F32 router picks six of 384 experts per token. One shared expert also runs.
+The [model guide](docs/ORCAROUTER.md) lists the weight formats. The [hardware guide](docs/hardware/README.md)
+shows where the weights, images and draft tokens go.
 
-A read-only expert profile for Italian, Python, Django, FastAPI, Blender and meshes in STL, OBJ and glTF controls placement only.
-
-[Model card](https://huggingface.co/orcarouter/DeepSeek-V4.1-Flash-1214-abliterated-GGUF) · [DSpark draft predictor](https://huggingface.co/ISTA-DASLab/DeepSeek-V4.1-Flash-1214-GSQ-RCO-GGUF#speculative-decoding) · [Upstream DeepSeek model](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214) · [How the model is set up](docs/DEEPSEEK41.md) · [Mix-128G guide](docs/ORCAROUTER.md) · [File checksums](docs/orcarouter-mix-128g.sha256)
+[Model card](https://huggingface.co/orcarouter/DeepSeek-V4.1-Flash-1214-abliterated-GGUF) · [DSpark draft predictor](https://huggingface.co/ISTA-DASLab/DeepSeek-V4.1-Flash-1214-GSQ-RCO-GGUF#speculative-decoding) · [Upstream DeepSeek model](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214) · [How the model is set up](docs/DEEPSEEK41.md) · [File checksums](docs/orcarouter-mix-128g.sha256)
 
 </details>
+
+## Expert map
+
+**341 routed experts and all 40 shared experts** use the gate, up and down matrices from Mix-256G.
+The other 15,019 routed experts keep the Mix-128G weights. Blue diamonds mark 11 IDs selected from AI
+model development samples. Purple dots mark 10 from cybersecurity. Both groups are part of the 341.
+
+[![Expert map by layer and GPU. Green marks show Mix-256G weights. S marks the shared expert.](docs/media/expert-map.svg)](docs/EXPERTS.md)
+
+[All IDs and formats](docs/EXPERTS.md) · [Download the offline viewer](docs/experts.html) · [How we chose the experts](docs/optimizations/README.md#choosing-the-experts)
 
 ## Install
 
 ### Terminal app
 
-On **Linux x86-64** with two RTX 4060 Ti cards, install the [build tools](docs/INSTALL.md#what-you-need) first.
+Check the [hardware](docs/hardware/README.md) and install the [build tools](docs/INSTALL.md#what-you-need) first.
 Setup builds the engine and installs the Terminal. The model is a separate download.
 
 <details open>
@@ -73,8 +89,8 @@ cd Strata
 ./setup.sh
 ```
 
-**Already have the files?** Point Strata at the folder that holds the five GGUF files.
-Keep the projector alongside them and the draft predictor in `dspark/`.
+**Already have the files?** Point Strata at the [folder with the nine files](docs/INSTALL.md#put-the-files-together).
+The downloader can reuse an existing Mix-128G directory and fetch just the missing files.
 
 ```sh
 export STRATA_MODEL_DIR=/path/to/models/deepseek41-orcarouter
@@ -89,9 +105,6 @@ HF_TOKEN="$HF_TOKEN" terminal/.venv/bin/python terminal/tools/strata_weights.py 
 unset HF_TOKEN
 ```
 
-**Coming from an earlier release?** Leave your older files where they are. This release reads the new folder only.
-The [upgrade notes](docs/INSTALL.md#upgrade-from-an-earlier-release) cover the rest.
-
 **Start the server.** Leave this terminal open.
 
 ```sh
@@ -104,18 +117,6 @@ terminal/strata serve
 Open [the chat](http://127.0.0.1:8080/) or run **`terminal/strata-chat`** in another terminal.
 To start the server on demand with just **`strata-chat`**, see [Starting from the terminal](docs/INSTALL.md#start-with-strata-chat).
 
-<a id="what-you-need"></a>
-
-## Hardware
-
-| Hardware | Guide |
-| --- | --- |
-| **2 × NVIDIA GeForce RTX 4060 Ti 16 GiB** · Linux · CUDA | [Install](docs/INSTALL.md) |
-| **AMD Ryzen Threadripper 1920X** · 128 GiB RAM · 512 GB NVMe · 12 CPU workers on 2 NUMA nodes | [How we tuned it](OPTMIZATION.md) · [What we measured](docs/LESSONS.md) |
-| **1 × Intel Xeon E5-2680 v4** · 128 GB DDR4-2133 · same two cards · 14 CPU workers | [How to set it up](docs/XEON_E5_2680_V4.md) · planned, unmeasured |
-
-Everything runs at stock clocks.
-
 ## Tools
 
 Use **OpenCode** or another OpenAI-compatible client with `http://127.0.0.1:8080/v1`.
@@ -123,8 +124,8 @@ The Terminal lists one model, `deepseek-v4.1-flash-1214-abliterated-mix-128g`. [
 
 ## Help
 
-[All guides](docs) · [Troubleshooting](docs/INSTALL.md#troubleshooting) · [Report a bug](https://github.com/TomP321/Strata/issues) ·
-[How it works](docs/DEEPSEEK41.md) · [Coding tasks and timings](docs/LESSONS.md) · [Run the Python tests](benchmarks/README.md)
+[Updating an installation](docs/INSTALL.md#upgrade-from-an-earlier-release) · [Troubleshooting](docs/INSTALL.md#troubleshooting) · [Report a bug](https://github.com/TomP321/Strata/issues) ·
+[How it works](docs/DEEPSEEK41.md) · [Prefill, decode and reuse](docs/LESSONS.md)
 
 ## Support Strata
 

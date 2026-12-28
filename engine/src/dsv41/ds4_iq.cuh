@@ -50,7 +50,18 @@ const char* name(int type);
 /// of the plan, plan_ptr[g] its blob or 0, its entry g, input row 0; else blob grp_ptr[g], entries grp_ent[grp_start[g]
 /// ..], entry e's input row e >> 3).  x / h as int8 rows with an F32 scale per 32 (xq, xd: rows of n_embd; hq, hd: row e
 /// = entry e, rows of n_ff).
+// All the slots in a span use one layout. Zero bytes keeps the usual unfiltered launch.
+// Test the actual blob pointer: grouping a speculative window can change the order of the picks.
+struct BlobFilter {
+    unsigned long long first = 0, bytes = 0;
+    bool outside = false;
+    __host__ __device__ bool takes(unsigned long long p) const {
+        return p && (!bytes || ((p - first < bytes) != outside));
+    }
+};
+
 struct Args {
+    BlobFilter filter;
     const unsigned long long* plan_ptr = nullptr;
     const unsigned long long* grp_ptr = nullptr;
     const int *grp_start = nullptr, *grp_ent = nullptr, *n_groups = nullptr;

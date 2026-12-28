@@ -18,6 +18,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 #include <cuda_runtime.h>
 
 namespace strata::ds4::gguf {
@@ -36,6 +37,27 @@ constexpr int kTypeMXFP4 = 39;   // ggml's type id
 __host__ __device__ inline size_t mx_row_bytes(int64_t k) { return (size_t) (k / kMxBlock) * kMxBytes; }
 __host__ __device__ inline size_t mx_bytes(int64_t n, int64_t k) { return (size_t) n * mx_row_bytes(k); }
 __host__ __device__ inline size_t q8_row_bytes(int64_t k) { return (size_t) (k / 32) * kQ8Bytes; }
+
+// A contiguous prefix of permanent GPU slots, grouped by the format of their three matrices.
+// The remaining slots, including the ones lent to prompt chunks, keep the model's original stride.
+struct ExpertSpan {
+    x3::ExpertLayout lay;
+    int first = 0, count = 0;
+    size_t stride = 0;
+    uint8_t* base = nullptr;
+};
+
+struct ExpertMix {
+    std::vector<ExpertSpan> spans;
+    int count = 0;
+    size_t bytes = 0;
+    const ExpertSpan* at(int slot) const {
+        if (slot < 0 || slot >= count) return nullptr;
+        for (const auto& b : spans)
+            if (slot >= b.first && slot < b.first + b.count) return &b;
+        return nullptr;
+    }
+};
 
 /// A GGUF expert layer (x3::ExpertLayout::fmt kFmtMXFP4: block-quantized experts read in place) keeps each role's ggml
 /// type in lay.K[r] (r: gate, up, down; 0 = MXFP4): MXFP4 takes these kernels, the low-bit types ds4_iq.cuh's
@@ -77,10 +99,11 @@ void rows(const x3::Mat& m, uint16_t* dst, bool bf16, cudaStream_t s);
 
 /// x3::moe_gate_up / moe_down / win_experts / set_gate_up / set_down for a GGUF's experts (lay.fmt == kFmtMXFP4; the
 /// roles' types in lay.K, see expert_type).
-void moe_gate_up(const x3::MoeArgs& a, const float* x, float* h, cudaStream_t s);
+void moe_gate_up(const x3::MoeArgs& a, const float* x, float* h, cudaStream_t s, const ExpertMix* mix = nullptr);
 void moe_down(const x3::MoeArgs& a, const float* h, const float* sh_out, float* out, cudaStream_t s);
-void moe_down(const x3::MoeArgs& a, const float* h, const float* sh_out, float* out, cudaStream_t s, const unsigned* wait_ptr, unsigned wait_val);
-bool win_experts(const x3::WinArgs& a, cudaStream_t s);
+void moe_down(const x3::MoeArgs& a, const float* h, const float* sh_out, float* out, cudaStream_t s, const unsigned* wait_ptr, unsigned wait_val,
+              const ExpertMix* mix = nullptr);
+bool win_experts(const x3::WinArgs& a, cudaStream_t s, const ExpertMix* mix = nullptr);
 void set_gate_up(const x3::SetArgs& a, const float* x, int ldx, const int* row_idx, uint16_t* h16, int ldh,
                  cudaStream_t s);
 void set_down(const x3::SetArgs& a, const uint16_t* h16, int ldh, float* y, int ldy, cudaStream_t s);

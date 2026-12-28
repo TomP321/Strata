@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Strata · DeepSeek V4.1 Flash 1214</title>
+<style>
+* { box-sizing: border-box }
+:root { color-scheme: light; --ink: #142c38; --muted: #45606c; --line: #c9d8dd; --green: #00745e; --amber: #97500a; --base: #e6eef1 }
+body { margin: 0; color: var(--ink); font: 16px/1.45 system-ui, sans-serif; font-variant-numeric: tabular-nums }
+main { max-width: 1160px; margin: auto; padding: 18px 26px 36px }
+header, .bar, .legend, form, .row { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap }
+header, .bar { justify-content: space-between }
+header { border-bottom: 1px solid var(--line); padding-bottom: 14px }
+header strong { font-size: 24px; letter-spacing: -.04em }
+h1 { margin: .85em 0 .25em; font-size: clamp(24px, 3.2vw, 36px); letter-spacing: -.03em }
+h2 { font-size: 19px; margin: 0 }
+p { margin: .3em 0; color: var(--muted) }
+button, input { font: inherit; color: inherit; background: white; border: 1px solid var(--line); border-radius: 6px; padding: .36rem .7rem; min-height: 36px }
+button, input[type=checkbox] { cursor: pointer }
+button:hover { box-shadow: inset 0 0 0 2px var(--ink) }
+button:focus-visible, input:focus-visible { outline: 3px solid #2958d0; outline-offset: 2px; position: relative; z-index: 1 }
+button[aria-pressed=true] { outline: 2px solid var(--ink); outline-offset: 1px; position: relative }
+button[aria-pressed=true]:focus-visible { outline: 3px solid #2958d0 }
+input[type=number] { width: 5.3em }
+label { display: inline-flex; gap: 6px; align-items: center }
+input[type=checkbox] { accent-color: var(--green); width: 17px; min-height: 17px }
+.legend { margin: 1.1em 0; gap: .5em 1.6em; font-size: 15px; font-weight: 600 }
+.legend span { display: inline-flex; align-items: center; gap: .4em }
+i { width: 14px; height: 14px; border-radius: 2px; background: var(--base); border: 1px solid var(--line) }
+.chosen { background: var(--green); color: white; border-color: var(--green); font-weight: 650 }
+.shared { background: var(--amber); color: white; border-color: var(--amber); font-weight: 650 }
+.jump { display: flex; flex-wrap: wrap; gap: .45em; align-items: center; margin: .55em 0 }
+.jump strong { min-width: 46px }
+.jump button { padding: .2em .5em; font-size: 14px; min-height: 32px }
+#ai button { color: #264ba6; border-color: #b6c6ed }
+#security button { color: #882861; border-color: #e7bdcf }
+#source { display: block; font-size: 14px; color: var(--muted) }
+details { margin-bottom: 1.25em; font-size: 15px }
+summary { color: var(--green); font-weight: 650; cursor: pointer }
+.gpu { display: grid; align-items: center; gap: 10px; grid-template-columns: 118px 1fr; margin-top: 9px }
+.gpu strong small { font-size: 13px; font-weight: 500; display: block; color: var(--muted) }
+.layers, #grid { display: grid; gap: 5px; grid-template-columns: repeat(20, minmax(0, 1fr)) }
+.layers button { padding: .24rem 0; font-size: 15px; font-weight: 650 }
+.layers small { display: block; color: var(--green); font-size: 12px; font-weight: 500 }
+.layers [aria-pressed=true] { background: var(--ink); color: white }
+.layers [aria-pressed=true] small { color: #80e5c4 }
+.note { font-size: 14px; margin-top: .6em }
+.bar { margin: 1.35rem 0 .8rem }
+#detail { display: grid; grid-template-columns: minmax(185px, .75fr) 2fr; align-items: center; gap: 15px; border-block: 1px solid var(--line); background: #f7fafb; padding: 12px 14px }
+#expert { font-size: 22px; font-weight: 700 }
+#state { display: block; color: var(--muted) }
+table { width: 100%; text-align: left; border-collapse: collapse; table-layout: fixed }
+th, td { padding: .18rem .3rem; font-size: 15px; white-space: nowrap }
+th { font-weight: 550; color: var(--muted) }
+td { font-family: ui-monospace, monospace }
+td.diff { color: var(--green); font-weight: 700 }
+#grid { margin: 1rem 0; grid-template-columns: repeat(24, minmax(0, 1fr)) }
+#grid button { border: 0; font-size: 14px; min-height: 32px; padding: 0; border-radius: 4px }
+#grid .base { background: var(--base) }
+#grid .chosen { text-decoration: underline; text-underline-offset: 3px }
+#same { display: flex; align-items: center; gap: 8px; flex-wrap: wrap }
+#same button { min-width: 42px }
+footer { margin-top: 1rem; border-top: 1px solid var(--line); padding-top: .7rem; font-size: 14px }
+html[lang=it] [lang=en], html[lang=en] [lang=it] { display: none }
+@media (max-width: 950px) {
+  .layers { grid-template-columns: repeat(10, 1fr) }
+  #grid { grid-template-columns: repeat(16, 1fr) }
+  #detail { grid-template-columns: 1fr; gap: .5rem }
+  #state { display: inline-block; margin-left: .5rem }
+}
+@media (max-width: 700px) {
+  main { padding: 10px 12px 20px }
+  .gpu { grid-template-columns: 1fr; gap: 5px }
+  .gpu strong small { display: inline; margin-left: 8px }
+  #grid { grid-template-columns: repeat(10, 1fr) }
+  .layers, #grid { gap: 4px }
+  .bar, form { gap: 8px }
+  #detail { padding: 8px 2px }
+  th, td { font-size: clamp(11px, 3.1vw, 14px); padding: 3px 1px }
+  th:first-child { width: 29% }
+  #state { margin: 0; display: block; font-size: 14px }
+  #expert { font-size: 19px }
+}
+@media (max-width: 465px) {
+  #grid { grid-template-columns: repeat(8, 1fr) }
+  .layers button, #grid button { font-size: 13px }
+  #model { font-size: 13px }
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div class="row"><strong>Strata</strong><span id="model">DeepSeek V4.1 Flash 1214</span></div>
+  <button id="lang" type="button"><span lang="en">Italiano</span><span lang="it">English</span></button>
+</header>
+<h1><span lang="en">Expert map</span><span lang="it">Mappa degli esperti</span></h1>
+<p lang="en">Choose a layer, then an ID. Each layer has 384 routed experts and one shared expert. The router picks six IDs per token.</p>
+<p lang="it">Scegli un layer, poi un ID. Ogni layer ha 384 esperti instradati e un esperto condiviso. Il router sceglie sei ID per token.</p>
+<div class="legend">
+  <span><i></i>Mix-128G · <b id="base"></b></span>
+  <span><i class="chosen"></i>Mix-256G · <b id="selected"></b></span>
+  <span><i class="shared"></i><b lang="en">Shared</b><b lang="it">Condivisi</b> · 40</span>
+</div>
+<details open>
+  <summary><span lang="en">IDs selected from the AI and security samples</span><span lang="it">ID selezionati dai campioni di sviluppo AI e sicurezza</span></summary>
+  <div id="ai" class="jump"><strong>AI</strong></div>
+  <div id="security" class="jump"><strong>SEC</strong></div>
+</details>
+<div class="gpu"><strong>GPU 0<small></small></strong><div class="layers"></div></div>
+<div class="gpu"><strong>GPU 1<small></small></strong><div class="layers"></div></div>
+<p class="note" lang="en">The smaller number under each layer counts the routed experts from Mix-256G.</p>
+<p class="note" lang="it">Il numero sotto ogni layer indica quanti esperti instradati provengono da Mix-256G.</p>
+<div class="bar">
+  <h2 id="where"></h2>
+  <form>
+    <label>ID <input id="number" type="number" required min="0" max="383" step="1" inputmode="numeric"></label>
+    <button type="submit"><span lang="en">Show</span><span lang="it">Mostra</span></button>
+    <button type="button" class="shared" id="shared"><span lang="en">Shared</span><span lang="it">Condiviso</span></button>
+  </form>
+  <label><input id="only" type="checkbox"><span lang="en">Changed IDs only</span><span lang="it">Solo ID modificati</span></label>
+</div>
+<section id="detail" aria-live="polite">
+  <div><span id="expert"></span><span id="state"></span><span id="source"></span></div>
+  <table>
+    <thead><tr><th>GGUF</th><th>gate</th><th>up</th><th>down</th></tr></thead>
+    <tbody>
+      <tr><th>Mix-128G</th><td></td><td></td><td></td></tr>
+      <tr><th><span lang="en">In use</span><span lang="it">In uso</span></th><td></td><td></td><td></td></tr>
+    </tbody>
+  </table>
+</section>
+<div id="grid" role="group" aria-labelledby="where"></div>
+<div id="same"></div>
+<footer>
+  <p lang="en">AI and SEC show which samples led to a change. The router can pick these IDs for other topics too. IDs start at zero in each layer. The same number in another layer refers to different weights. Green, underlined IDs use all three Mix-256G matrices. The shared expert runs for every token. DSpark uses its own experts.</p>
+  <p lang="it">AI e SEC indicano i campioni usati per la scelta. Il router può selezionare questi ID anche su altri argomenti. Gli ID ripartono da zero in ogni layer. Lo stesso numero in un altro layer indica pesi diversi. Gli ID verdi e sottolineati usano tutte e tre le matrici Mix-256G. L’esperto condiviso interviene per ogni token. DSpark usa esperti propri.</p>
+</footer>
+</main>
+<!-- map -->
+<script type="application/json" id="layers">
+[
+{"layer":0,"gpu":0,"ids":[91,110,321,324],"ai":[],"security":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ2_S","IQ2_S","IQ3_XXS"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":1,"gpu":0,"ids":[136,150,213,217],"ai":[],"security":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ2_S","IQ2_S","IQ3_XXS"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":2,"gpu":0,"ids":[37,93,139,154,228,268,375],"ai":[],"security":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ2_S","IQ2_S","IQ3_XXS"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":3,"gpu":0,"ids":[26,148,167,224,226,330,349],"ai":[],"security":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ2_S","IQ2_S","IQ3_XXS"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":4,"gpu":0,"ids":[23,66,195,221,278],"ai":[],"security":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","IQ2_S"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":5,"gpu":0,"ids":[25,37,40,93,136,187,304,305,315,369],"ai":[],"security":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","IQ3_XXS"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":6,"gpu":0,"ids":[5,51,72,79,120,125,159,162,251,255,257,309,333],"ai":[],"security":[309],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ2_S","IQ2_S","IQ3_XXS"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":7,"gpu":0,"ids":[7,19,44,123,157,164,211,250,263,337],"ai":[],"security":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ2_S","IQ2_S","IQ3_XXS"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":8,"gpu":0,"ids":[14,29,67,164,178,186,222,229,248,320,350],"ai":[],"security":[],"base":["IQ1_M","IQ1_M","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","IQ2_S"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":9,"gpu":0,"ids":[66,77,107,134,150,168,197,258,263,266,285,302,308],"ai":[150],"security":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","IQ3_XXS"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":10,"gpu":0,"ids":[127,146,162,165,251,253,284,292,296,324,339],"ai":[],"security":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","IQ3_XXS"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":11,"gpu":0,"ids":[50,73,98,99,178,196,233,294,333],"ai":[],"security":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","IQ3_XXS"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":12,"gpu":0,"ids":[73,139,151,214,261,376],"ai":[],"security":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","IQ3_XXS"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":13,"gpu":0,"ids":[89,139,157,258,282],"ai":[],"security":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","IQ3_S"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":14,"gpu":0,"ids":[18,185,235,256,291,368,375],"ai":[256],"security":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","IQ3_XXS"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":15,"gpu":0,"ids":[4,34,61,66,192,272,326,347],"ai":[],"security":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","MXFP4"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":16,"gpu":0,"ids":[20,26,46,97,111,212,245,263,300,304,370],"ai":[],"security":[26],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","IQ3_XXS"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":17,"gpu":0,"ids":[36,55,67,146,161,197,212,220,275,329,360,370],"ai":[],"security":[146],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","IQ3_S"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":18,"gpu":0,"ids":[34,91,97,117,147,267,375],"ai":[],"security":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","IQ3_XXS"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":19,"gpu":0,"ids":[10,128,194,264,285],"ai":[],"security":[],"base":["IQ1_S","IQ1_S","IQ1_M"],"selected":["IQ3_XXS","IQ3_XXS","IQ3_XXS"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":20,"gpu":1,"ids":[42,51,94,143,196,279,280,282,307],"ai":[],"security":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","MXFP4"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":21,"gpu":1,"ids":[4,15,62,89,151,177,208,211,251,304,327,366,367],"ai":[],"security":[304],"base":["IQ1_M","IQ1_M","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","IQ3_S"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":22,"gpu":1,"ids":[52,121,131,158,277,288,342,373,377],"ai":[],"security":[288],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","IQ3_S"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":23,"gpu":1,"ids":[60,81,97,152,171,205,358,373],"ai":[],"security":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_S","IQ3_S","MXFP4"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":24,"gpu":1,"ids":[10,12,47,57,138,139,140,176,326,332,383],"ai":[],"security":[140],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["MXFP4","MXFP4","MXFP4"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":25,"gpu":1,"ids":[7,45,67,231,260,321,323,347,359,362],"ai":[],"security":[362],"base":["IQ1_S","IQ1_S","IQ2_XXS"],"selected":["MXFP4","MXFP4","MXFP4"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":26,"gpu":1,"ids":[63,116,134,136,262,265,276,341],"ai":[63],"security":[],"base":["IQ1_S","IQ1_S","IQ1_M"],"selected":["MXFP4","MXFP4","MXFP4"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":27,"gpu":1,"ids":[69,77,89,105,264,363],"ai":[363],"security":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["MXFP4","MXFP4","MXFP4"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":28,"gpu":1,"ids":[11,38,44,101,175,181,213,332,348,352,367],"ai":[352],"security":[],"base":["IQ1_M","IQ1_M","IQ2_XXS"],"selected":["MXFP4","MXFP4","MXFP4"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":29,"gpu":1,"ids":[9,55,72,75,103,187,225,289],"ai":[],"security":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["MXFP4","MXFP4","MXFP4"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":30,"gpu":1,"ids":[2,99,110,137,161,171,263,356,379],"ai":[2],"security":[],"base":["IQ1_S","IQ1_S","IQ1_M"],"selected":["MXFP4","MXFP4","MXFP4"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":31,"gpu":1,"ids":[19,40,52,88,141,229,276,287,312,360,372,376],"ai":[],"security":[],"base":["IQ1_M","IQ1_M","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","MXFP4"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":32,"gpu":1,"ids":[56,122,193,201,221,248,283],"ai":[221],"security":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["MXFP4","MXFP4","MXFP4"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":33,"gpu":1,"ids":[13,16,134,161,169,198,207,228,274,306,339,359],"ai":[198,306],"security":[207,228],"base":["IQ1_S","IQ1_S","IQ2_XXS"],"selected":["IQ3_XXS","IQ3_XXS","MXFP4"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":34,"gpu":1,"ids":[65,69,73,120,162,178,235,287],"ai":[65],"security":[287],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["MXFP4","MXFP4","IQ3_S"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":35,"gpu":1,"ids":[59,61,70,89,141,215,237,266,293,324],"ai":[215],"security":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","IQ3_XXS"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":36,"gpu":1,"ids":[19,140,158,313,326,346,351],"ai":[],"security":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","IQ3_S"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":37,"gpu":1,"ids":[19,38,228,234],"ai":[],"security":[],"base":["IQ1_S","IQ1_S","IQ1_M"],"selected":["IQ3_XXS","IQ3_XXS","MXFP4"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":38,"gpu":1,"ids":[10,24,70,107,118,131,148,354],"ai":[],"security":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","IQ3_XXS"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":39,"gpu":1,"ids":[76,180,216,258,332,349],"ai":[],"security":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","MXFP4"],"shared":["Q6_K","Q8_0","Q6_K"]}
+]
+</script>
+<!-- /map -->
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const layers = JSON.parse($("layers").textContent);
+const count = rows => rows.reduce((sum, row) => sum + row.ids.length, 0);
+let italian = navigator.language.startsWith("it");
+const tr = (en, it) => italian ? it : en;
+const format = value => value.toLocaleString(tr("en-US", "it-IT"));
+let layer = 32, id = 221;
+
+function button(label, onClick) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.textContent = label;
+  b.onclick = onClick;
+  return b;
+}
+
+function readLocation() {
+  const match = /^#L(\d{1,2})\/(\d{1,3}|S)$/.exec(location.hash);
+  if (!match || +match[1] >= layers.length || +match[2] >= 384) return;
+  layer = +match[1];
+  id = match[2] === "S" ? "S" : +match[2];
+}
+
+function choose(next, expert) {
+  layer = next;
+  id = expert;
+  if (id !== "S" && !layers[layer].ids.includes(id)) $("only").checked = false;
+  const address = "#L" + layer + "/" + id;
+  if (location.hash !== address) history.replaceState(null, "", address);
+  render();
+}
+
+function showLayer(next) {
+  const ids = layers[next].ids;
+  choose(next, $("only").checked && id !== "S" && !ids.includes(id) ? ids[0] : id);
+}
+
+const jumps = [];
+for (const topic of ["ai", "security"]) {
+  for (const row of layers) {
+    for (const expert of row[topic]) {
+      const b = button("L" + row.layer + "/" + expert, () => choose(row.layer, expert));
+      $(topic).append(b);
+      jumps.push({b, layer: row.layer, id: expert});
+    }
+  }
+}
+
+const layerButtons = layers.map(row => {
+  const el = button(row.layer, () => showLayer(row.layer));
+  const size = document.createElement("small");
+  size.textContent = row.ids.length;
+  el.append(size);
+  document.querySelectorAll(".layers")[row.gpu].append(el);
+  return el;
+});
+
+const buttons = Array.from({length: 384}, (_, n) => {
+  const el = button(n, () => choose(layer, n));
+  $("grid").append(el);
+  return el;
+});
+
+function render() {
+  document.documentElement.lang = tr("en", "it");
+  $("base").textContent = format(384 * layers.length - count(layers));
+  $("selected").textContent = format(count(layers));
+  document.querySelectorAll(".gpu strong small").forEach((el, gpu) => {
+    el.textContent = count(layers.filter(x => x.gpu === gpu)) + " × Mix-256G";
+  });
+  const row = layers[layer];
+  for (const j of jumps) j.b.setAttribute("aria-pressed", layer === j.layer && id === j.id);
+  const shared = id === "S";
+  const changed = shared || row.ids.includes(id);
+  const label = shared ? tr("Shared", "Condiviso") : "ID " + id;
+  const before = shared ? ["Q5_K", "Q5_K", "Q5_K"] : row.base;
+  const after = shared ? row.shared : changed ? row.selected : row.base;
+  layerButtons.forEach((b, n) => {
+    b.setAttribute("aria-pressed", n === layer);
+    b.setAttribute("aria-label", "Layer " + n + " · " + layers[n].ids.length + " × Mix-256G");
+  });
+  $("where").textContent = "GPU " + row.gpu + " · Layer " + layer + " · " + row.ids.length + " / 384";
+  if (!shared) $("number").value = id;
+  $("shared").setAttribute("aria-pressed", shared);
+  $("expert").textContent = "L" + layer + " / " + label;
+  $("state").textContent = changed ? "Mix-128G → Mix-256G" : tr("Mix-128G · unchanged", "Mix-128G · invariato");
+  $("source").textContent = row.ai.includes(id) ? tr("AI model development sample", "Campione di sviluppo AI")
+    : row.security.includes(id) ? tr("Cybersecurity sample", "Campione di cybersecurity") : "";
+  document.querySelectorAll("tbody td").forEach((cell, index) => {
+    cell.textContent = index < 3 ? before[index] : after[index - 3];
+    cell.classList.toggle("diff", index >= 3 && after[index - 3] !== before[index - 3]);
+  });
+  buttons.forEach((b, n) => {
+    const selected = row.ids.includes(n);
+    b.hidden = $("only").checked && !selected;
+    b.className = selected ? "chosen" : "base";
+    b.setAttribute("aria-pressed", n === id);
+    b.setAttribute("aria-label", "ID " + n + " · " + (selected ? "Mix-256G" : "Mix-128G"));
+  });
+  const same = $("same");
+  same.replaceChildren();
+  if (shared) {
+    same.textContent = tr("All 40 layers use the shared expert from Mix-256G.", "Tutti i 40 layer usano il proprio esperto condiviso da Mix-256G.");
+  } else {
+    const matches = layers.filter(x => x.ids.includes(id));
+    if (!matches.length) {
+      same.textContent = "ID " + id + tr(" uses Mix-128G in every layer.", " usa Mix-128G in ogni layer.");
+      return;
+    }
+    same.append("ID " + id + " · Mix-256G");
+    for (const match of matches) {
+      const b = button("L" + match.layer, () => choose(match.layer, id));
+      b.setAttribute("aria-pressed", match.layer === layer);
+      same.append(b);
+    }
+  }
+}
+
+document.querySelector("form").onsubmit = event => {
+  event.preventDefault();
+  choose(layer, $("number").valueAsNumber);
+};
+$("shared").onclick = () => choose(layer, "S");
+$("lang").onclick = () => { italian = !italian; render(); };
+$("only").onchange = () => showLayer(layer);
+window.addEventListener("hashchange", () => { readLocation(); choose(layer, id); });
+readLocation();
+render();
+</script>
+</body>
+</html>

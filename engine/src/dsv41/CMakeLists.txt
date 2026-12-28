@@ -26,6 +26,11 @@ target_include_directories(strata_dsv41_host PUBLIC
 )
 target_link_libraries(strata_dsv41_host PUBLIC strata_quant Threads::Threads)
 
+# Verify the selected expert file against the SHA-256 digest in its name before reading weights.
+find_package(OpenSSL REQUIRED COMPONENTS Crypto)
+target_compile_definitions(strata_dsv41_host PRIVATE STRATA_EXPERT_SHA256)
+target_link_libraries(strata_dsv41_host PRIVATE OpenSSL::Crypto)
+
 # Host unit tests (build and run with zero GPU required).
 if(STRATA_BUILD_TESTS)
   add_executable(ds4_marks_test "${_dsv41_tests_dir}/ds4_marks_test.cpp")

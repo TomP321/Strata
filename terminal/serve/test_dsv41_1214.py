@@ -170,6 +170,7 @@ class Dsv41SamplingKindAndVision(unittest.TestCase):
             "args": ["--model", str(m), "--max-context", "1048576", "--gpus", "0,1", "--dspark-gguf", str(ds),
                      "--mmproj", str(mm), "--vision-mode", "gpu", "--vision-resident"],
             "user_args": ["--experts", "6"], "mtp": True, "drafting": "auto", "dsv41_dspark": str(ds),
+            "dsv41_engram": str(root / fam.ENGRAM_DIR), "env": {"DS4_EXPERT_OVERLAY": str(root / fam.EXPERT_FILE)},
         }
 
     def test_only_the_1214_family_is_installed(self):
@@ -263,9 +264,13 @@ class Dsv41SamplingKindAndVision(unittest.TestCase):
             self.assertEqual(argv[argv.index("--mmproj") + 1], str(mm))
             self.assertEqual(argv[argv.index("--vision-mode") + 1], "gpu")
             self.assertIn("--vision-resident", argv)
-            for flag in ("--dspark", "--engram", "--pack", "--vision", "--vision-lazy"):
+            self.assertEqual(argv.count("--engram"), 1)
+            self.assertEqual(argv[argv.index("--engram") + 1], str(root / fam.ENGRAM_DIR))
+            for flag in ("--dspark", "--pack", "--vision", "--vision-lazy"):
                 self.assertNotIn(flag, argv)
             for change in ({"model_name": "other"}, {"mtp": False}, {"drafting": "off"},
+                           {"dsv41_engram": str(root)}, {"env": {}}, {"env": {"DS4_EXPERT_OVERLAY": "other.gguf"}},
+                           {"env": {**cfg["env"], "DS4_EXPERT_TRACE": "routes.bin"}},
                            {"dsv41_dspark": str(root / ds.name)}, {"args": ["--model", "other.gguf"]}):
                 with self.assertRaises(ValueError):
                     dsv41_kind.engine_args({**cfg, **change}, announce=False)
@@ -367,7 +372,8 @@ class LauncherProfileAndRunConfig(unittest.TestCase):
                 self.assertEqual(cfg["dsv41_dspark"], str(base / fam.DSPARK_FILE))
                 self.assertTrue(Path(cfg["dsv41_dspark"]).is_absolute())
                 self.assertEqual(cfg["dsv41_mmproj"], str(base / fam.MMPROJ_FILE))
-                self.assertNotIn("dsv41_engram", cfg)
+                self.assertEqual(cfg["dsv41_engram"], str(base / fam.ENGRAM_DIR))
+                self.assertEqual(cfg["env"]["DS4_EXPERT_OVERLAY"], str(base / fam.EXPERT_FILE))
                 self.assertEqual(cfg["env"]["DS4_COPY_NUMA"], str(nodes))
                 argv = dsv41_kind.engine_args(cfg, announce=False)
                 self.assertEqual(argv[argv.index("--model") + 1], str(base / fam.MODEL_FILE))
@@ -375,7 +381,8 @@ class LauncherProfileAndRunConfig(unittest.TestCase):
                 self.assertEqual(argv[argv.index("--dspark-gguf") + 1], cfg["dsv41_dspark"])
                 self.assertEqual(argv[argv.index("--cpu-threads") + 1], str(workers))
                 self.assertNotIn("--dspark", argv)
-                self.assertNotIn("--engram", argv)
+                self.assertEqual(argv.count("--engram"), 1)
+                self.assertEqual(argv[argv.index("--engram") + 1], cfg["dsv41_engram"])
             self.assertEqual((root / "expert-profile.bin").read_bytes(), self.profile)
             for nodes, workers in ((2, 13), (3, 12)):
                 with self.assertRaises(ValueError):
