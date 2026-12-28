@@ -11,13 +11,13 @@ dipendono comunque dalla richiesta, dal formato della conversazione e dai pesi.
 
 [Richiedi l'accesso](https://huggingface.co/orcarouter/DeepSeek-V4.1-Flash-1214-abliterated-GGUF)
 e segui la [guida all'installazione](../INSTALL.md#put-the-files-together). L'[elenco dei file](../../terminal/recipe/weights.json)
-riporta la revisione, la dimensione e lo SHA-256 di ciascun file. I nove file occupano **333.841.280.392 byte**
-(310,91 GiB) sul disco.
+riporta la revisione, la dimensione e lo SHA-256 di ciascun file. I nove file occupano **333.920.631.368 byte**
+(310,99 GiB) sul disco.
 
 | File | Contenuto | Dimensione |
 | --- | --- | ---: |
 | Parti 1, 3, 4 e 5 | Tokenizer, formato della conversazione e pesi principali | 106,148 GiB |
-| Matrici scelte da Mix-256G | 40 esperti condivisi e 392 instradati | 6,811 GiB |
+| Matrici scelte da Mix-256G | 40 esperti condivisi e 398 instradati | 6,885 GiB |
 | [Layer 1 e 14 di DeepSeek](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214) | Tabelle Engram MXFP8 originali | 189,127 GiB |
 | Proiettore BF16 di OrcaRouter | Immagini | 0,905 GiB |
 | [DSpark di ISTA-DASLab](https://huggingface.co/ISTA-DASLab/DeepSeek-V4.1-Flash-1214-GSQ-RCO-GGUF#speculative-decoding) | Predittore MXFP4 per MTP | 7,922 GiB |
@@ -54,7 +54,7 @@ condividono fino a 393.216 token nello spazio lasciato dal prompt. Il prefill us
 
 Ciascuno dei 40 layer ha 384 esperti instradati. Il router ne sceglie sei per token. Lavora anche un esperto
 condiviso. Abbiamo letto i formati dalle intestazioni GGUF. La numerazione dei layer parte da zero.
-La prima tabella riguarda i 14.968 esperti instradati che mantengono i pesi Mix-128G.
+La prima tabella riguarda i 14.962 esperti instradati che mantengono i pesi Mix-128G.
 
 | Gate e up degli esperti instradati | Down | Layer | Totale |
 | --- | --- | --- | ---: |
@@ -66,16 +66,16 @@ La prima tabella riguarda i 14.968 esperti instradati che mantengono i pesi Mix-
 
 Gli [ID selezionati](../../terminal/recipe/layers.csv) usano i seguenti pesi Mix-256G.
 L'[elenco degli intervalli](../../terminal/recipe/experts-256g.csv) riporta file, posizione, lunghezza,
-tipo e SHA-256 di ciascuna matrice. Servono 1.296 letture per raccogliere gate, up e down dei 432 esperti.
+tipo e SHA-256 di ciascuna matrice. Servono 1.314 letture per raccogliere gate, up e down dei 438 esperti.
 
 | Gate e up dei selezionati | Down | Esperti |
 | --- | --- | ---: |
-| IQ3_XXS | IQ3_XXS | 97 |
+| IQ3_XXS | IQ3_XXS | 99 |
 | MXFP4 | MXFP4 | 121 |
-| IQ3_XXS | MXFP4 | 51 |
+| IQ3_XXS | MXFP4 | 52 |
 | IQ3_XXS | IQ3_S | 46 |
-| IQ2_S | IQ3_XXS | 45 |
-| IQ3_XXS | IQ2_S | 16 |
+| IQ2_S | IQ3_XXS | 47 |
+| IQ3_XXS | IQ2_S | 17 |
 | IQ3_S | MXFP4 | 8 |
 | MXFP4 | IQ3_S | 8 |
 

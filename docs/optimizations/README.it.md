@@ -18,7 +18,7 @@ in cui si sommano i sei contributi.
 
 Per **tutti i 40 esperti condivisi** abbiamo preso gate, up e down da Mix-256G. Le tre matrici erano
 Q5_K e ora usano Q6_K, Q8_0 e Q6_K. Dalla stessa revisione di OrcaRouter abbiamo preso anche le tre
-matrici di **392 esperti instradati**. Gli altri 14.968 conservano i pesi di Mix-128G.
+matrici di **398 esperti instradati**. Gli altri 14.962 conservano i pesi di Mix-128G.
 
 1. Per i primi 320 ID abbiamo registrato le scelte del router su richieste in italiano da OpenCode
    e su codice. I campioni riguardavano Django, FastAPI, TensorFlow, PyTorch, Python, controllo
@@ -41,21 +41,27 @@ matrici di **392 esperti instradati**. Gli altri 14.968 conservano i pesi di Mix
    e su quelle accettate in generazione. Abbiamo tenuto gli ID che raggiungevano il 10% in generazione
    in entrambe le revisioni o il 10% nella media delle due fasi in entrambe. Sono 51 ID nei layer 24–30
    e 32. Abbiamo copiato le 153 matrici direttamente da Mix-256G.
+6. Abbiamo confrontato le due revisioni con due richieste della stessa sessione per scrivere un
+   Transformer in Python. La prima richiesta è stata interrotta. Per ciascuna delle quattro tracce
+   abbiamo contato le posizioni in generazione, escludendo riletture e proposte scartate. Dopo aver
+   visto i conteggi abbiamo scelto una soglia del 30%. Sei ID ancora in Mix-128G la raggiungevano in
+   tutte le tracce. Le 18 matrici occupano 79.349.760 byte in Mix-256G. Cinque ID sono su CUDA 0 e
+   uno su CUDA 1.
 
 Le domande di sviluppo coprono pre-training, post-training, fine-tuning, implementazione e inferenza.
 La frequenza ci dice dove il modello usa un peso. Da sola non permette di stimare quanto cambi la
-qualità delle risposte. La [mappa](../lang/ESPERTI.it.md) indica i tre gruppi. Uno stesso ID può
+qualità delle risposte. La [mappa](../lang/ESPERTI.it.md) indica i quattro gruppi. Uno stesso ID può
 intervenire su argomenti diversi.
 
 ## Come teniamo i pesi selezionati sulle schede
 
-Il [Terminale](../../terminal/tools/strata_weights.py) legge 1.296 intervalli di byte, tre per esperto.
-Controlla lo SHA-256 di ogni matrice e quello del file completo da 7.313.721.856 byte. Un download
+Il [Terminale](../../terminal/tools/strata_weights.py) legge 1.314 intervalli di byte, tre per esperto.
+Controlla lo SHA-256 di ogni matrice e quello del file completo da 7.393.072.832 byte. Un download
 interrotto può riprendere da una singola matrice. Il [motore](../../engine/src/dsv41/ds4_direct_gguf.cpp)
 verifica l’origine, la struttura e l’impronta del file prima di usarlo. Le quattro parti GGUF sul disco
 restano intatte.
 
-Il motore mantiene **165 esperti instradati fissi su CUDA 0 e 227 su CUDA 1**. Li esclude dalla rotazione
+Il motore mantiene **170 esperti instradati fissi su CUDA 0 e 228 su CUDA 1**. Li esclude dalla rotazione
 della cache e dallo spazio di lavoro del prefill. I kernel CUDA usano i formati di pesi e attivazioni
 previsti per ogni matrice. La [tabella dei layer](../../terminal/recipe/layers.csv) riporta i tre formati.
 
@@ -166,7 +172,7 @@ Nella [prova di interruzione con immagini](../../terminal/tools/check_resume.py)
 stream dopo otto frammenti. Con la stessa immagine e una modifica in coda, il server ha riutilizzato
 1.510 token su 1.526 e letto gli ultimi 16 in 858,9 ms. Cambiando l’immagine ha riletto tutti i 1.526
 token in 10.998 ms. Abbiamo misurato questi tempi sulla [macchina di sviluppo](../hardware/README.it.md)
-prima di cambiare i 51 esperti. Abbiamo ripetuto la prova con 392 esperti instradati di Mix-256G.
+prima di cambiare i 51 esperti. Abbiamo ripetuto la prova con 398 esperti instradati di Mix-256G.
 Il server ha riutilizzato 1.510 token con la stessa immagine e nessuno con quella nuova. La prova chiede
 il colore con il ragionamento disattivato. Il livello predefinito del server resta Max.
 

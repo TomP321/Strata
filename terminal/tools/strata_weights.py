@@ -66,7 +66,7 @@ def transfer(repo: str) -> tuple[list[str], bytes | None, dict]:
 
 
 def expert_layout(entry: dict) -> tuple[bytes, list[tuple]]:
-    """One direct GGUF of 40 shared experts and 392 routed ones. Keep each matrix in its source type."""
+    """One direct GGUF of 40 shared experts and 398 routed ones. Keep each matrix in its source type."""
     def string(text: str) -> bytes:
         data = text.encode("ascii")
         return struct.pack("<Q", len(data)) + data
@@ -103,7 +103,7 @@ def expert_layout(entry: dict) -> tuple[bytes, list[tuple]]:
         seen.add((layer, expert, role))
     header += bytes(-len(header) % 32)
     triples = {(layer, expert) for layer, expert, _ in seen}
-    if (len(rows) != 1296 or len(seen) != 1296 or len(triples) != 432 or len(header) + offset != entry["bytes"]
+    if (len(rows) != 1314 or len(seen) != 1314 or len(triples) != 438 or len(header) + offset != entry["bytes"]
             or not all((i, "shared") in triples for i in range(40))):
         raise ValueError("Incomplete expert file")
     return bytes(header), pieces

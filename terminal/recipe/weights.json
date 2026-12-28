@@ -53,15 +53,15 @@
     "component": "dspark",
     "required": true
   },
-  "experts-256g/4279b2a9f09144c9fa529b4bec950bce4b6194d030aaeb49ad17de0d774e8cdd.gguf": {
-    "sha256": "4279b2a9f09144c9fa529b4bec950bce4b6194d030aaeb49ad17de0d774e8cdd",
-    "bytes": 7313721856,
+  "experts-256g/4c299c782fa590a1f6594f7f788bb69e87e136e602fdc69b02334b6672f45664.gguf": {
+    "sha256": "4c299c782fa590a1f6594f7f788bb69e87e136e602fdc69b02334b6672f45664",
+    "bytes": 7393072832,
     "component": "experts",
     "required": true,
     "repo": "orcarouter/DeepSeek-V4.1-Flash-1214-abliterated-GGUF",
     "revision": "5eb4c98642af002456366f559d3b27419d2cc53b",
     "path": "Mix-256G",
-    "ranges_sha256": "2390c2562ca2c2d1bb05e34f4e7dbb95aa3265a15b81ea4a235217e882d02242",
+    "ranges_sha256": "097d46d82b1afdf9aad55205c1db9332291b6a46072477255deec4e349b39187",
     "parts": {
       "3": 46798562592,
       "4": 47706985792,

@@ -16,8 +16,8 @@ them for every token. One shared expert also runs. Strata keeps the router and t
 the six results are combined.
 
 For **all 40 shared experts** we took gate, up and down from Mix-256G. The three matrices went from
-Q5_K to Q6_K, Q8_0 and Q6_K. We also took the three matrices for **392 routed experts** from the same
-OrcaRouter revision. The other 14,968 routed experts keep the Mix-128G weights.
+Q5_K to Q6_K, Q8_0 and Q6_K. We also took the three matrices for **398 routed experts** from the same
+OrcaRouter revision. The other 14,962 routed experts keep the Mix-128G weights.
 
 1. For the first 320 IDs we recorded router choices on Italian OpenCode prompts and code. The samples
    covered Django, FastAPI, TensorFlow, PyTorch, Python, access control, Italian and Blender. We left
@@ -38,19 +38,24 @@ OrcaRouter revision. The other 14,968 routed experts keep the Mix-128G weights.
    positions and the fraction of accepted decode positions that selected each ID. We kept IDs whose
    decode rate reached 10% in both reviews, or whose mean of the two rates reached 10% in both.
    That gave us 51 IDs in layers 24–30 and 32. We copied the 153 matrices directly from Mix-256G.
+6. We compared the two reviews with two requests from one session writing a Transformer in Python.
+   The first request was interrupted. We counted decode positions separately for each of the four
+   traces, leaving out prompt replays and rejected drafts. We chose a 30% cutoff after looking at
+   the counts. Six IDs still on Mix-128G reached it in every trace. Their 18 matrices take
+   79,349,760 bytes in Mix-256G. Five IDs are on CUDA 0 and one is on CUDA 1.
 
 The development prompts cover pre-training, post-training, fine-tuning, implementation and inference.
 A high selection rate shows where a weight is used. It cannot tell us how much a change improves an
-answer. The [map](../EXPERTS.md) shows the three groups without assigning a permanent subject to an ID.
+answer. The [map](../EXPERTS.md) shows the four groups without assigning a permanent subject to an ID.
 
 ## Keeping the selected weights on the cards
 
-The [Terminal](../../terminal/tools/strata_weights.py) reads 1,296 byte ranges, three per expert.
-It checks each SHA-256 digest and the complete 7,313,721,856-byte file. It can resume at a matrix
+The [Terminal](../../terminal/tools/strata_weights.py) reads 1,314 byte ranges, three per expert.
+It checks each SHA-256 digest and the complete 7,393,072,832-byte file. It can resume at a matrix
 boundary. The [loader](../../engine/src/dsv41/ds4_direct_gguf.cpp) checks the source, layout and digest
 before using the file. The four GGUF parts on disk stay intact.
 
-The engine reserves **165 fixed routed experts on CUDA 0 and 227 on CUDA 1**. It excludes their slots
+The engine reserves **170 fixed routed experts on CUDA 0 and 228 on CUDA 1**. It excludes their slots
 from cache replacement and prefill scratch space. Each CUDA kernel reads the weight and activation
 formats for its matrix. The [layer list](../../terminal/recipe/layers.csv) shows all three formats.
 
@@ -154,7 +159,7 @@ The [image and interruption check](../../terminal/tools/check_resume.py) closed 
 chunks. With the same picture and an edit at the end, the server reused 1,510 of 1,526 prompt tokens.
 It read the last 16 in 858.9 ms. With a different picture it read all 1,526 tokens in 10,998 ms.
 We measured these times on the [development machine](../hardware/README.md) before the 51 changes.
-We repeated the check with 392 routed experts from Mix-256G. The same picture saved 1,510 tokens
+We repeated the check with 398 routed experts from Mix-256G. The same picture saved 1,510 tokens
 and the new picture saved none. The check asks for the color with reasoning off. The server default stays at Max.
 
 To check the map, run `python3 terminal/tools/strata_experts.py --check`. The [test instructions](../INSTALL.md#troubleshooting)

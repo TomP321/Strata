@@ -40,11 +40,11 @@ and reads the original DeepSeek Engram tables. The [expert map](#expert-map) sho
 | Provider | Files | Size |
 | --- | --- | ---: |
 | **OrcaRouter · Mix-128G** | Parts 1, 3, 4 and 5 · BF16 projector | 107.05 GiB |
-| **OrcaRouter · Mix-256G** | 40 shared experts and 392 routed experts | 6.81 GiB |
+| **OrcaRouter · Mix-256G** | 40 shared experts and 398 routed experts | 6.89 GiB |
 | **DeepSeek · Engram** | Two original MXFP8 tables | 189.13 GiB |
 | **ISTA-DASLab · DSpark** | MXFP4 · 1 draft predictor | 7.92 GiB |
 
-**310.91 GiB on disk** for all nine files, 333,841,280,392 bytes in all. One session, up to 1,048,576 tokens of context
+**310.99 GiB on disk** for all nine files, 333,920,631,368 bytes in all. One session, up to 1,048,576 tokens of context
 and 393,216 tokens for reasoning and the answer together, within the space left by the prompt. Reasoning starts at **Max**.
 MTP drafting is on.
 
@@ -65,10 +65,11 @@ shows where the weights, images and draft tokens go.
 
 ## Expert map
 
-**392 routed experts and all 40 shared experts** use the gate, up and down matrices from Mix-256G.
-The other 14,968 routed experts keep the Mix-128G weights. Blue diamonds mark 11 IDs selected from AI
+**398 routed experts and all 40 shared experts** use the gate, up and down matrices from Mix-256G.
+The other 14,962 routed experts keep the Mix-128G weights. Blue diamonds mark 11 IDs selected from AI
 model development samples. Purple dots mark 10 from cybersecurity. Brown squares mark 51 from Python
-code reviews. All three groups count toward the 392. The 51 use MXFP4 for all three matrices.
+code reviews. These 51 use MXFP4 for all three matrices. Red triangles mark six IDs used often in
+both code reviews and in two requests to write a Transformer. All four groups count toward the 398.
 
 [![Expert map by layer and GPU. Green marks show Mix-256G weights. S marks the shared expert.](docs/media/expert-map.svg)](docs/EXPERTS.md)
 

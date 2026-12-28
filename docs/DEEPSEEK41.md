@@ -8,12 +8,12 @@ Run `terminal/strata serve` to start **OrcaRouter Mix-128G with selected Mix-256
 
 [Allow access on Hugging Face](https://huggingface.co/orcarouter/DeepSeek-V4.1-Flash-1214-abliterated-GGUF)
 and follow the [installation instructions](INSTALL.md). The [manifest](../terminal/recipe/weights.json)
-pins the source revision, size and SHA-256 of every file. The nine files occupy **310.91 GiB**.
+pins the source revision, size and SHA-256 of every file. The nine files occupy **310.99 GiB**.
 
 | Files | Use | Size |
 | --- | --- | ---: |
 | OrcaRouter Mix-128G parts 1, 3, 4 and 5 | Base weights, tokenizer and chat template | 106.15 GiB |
-| Selected Mix-256G experts | 40 shared and 392 routed | 6.81 GiB |
+| Selected Mix-256G experts | 40 shared and 398 routed | 6.89 GiB |
 | DeepSeek MXFP8 tables | Engram weights and scales | 189.13 GiB |
 | OrcaRouter BF16 projector | Pictures | 0.91 GiB |
 | ISTA-DASLab DSpark MXFP4 | Draft tokens for the same model | 7.92 GiB |
@@ -37,7 +37,7 @@ non-overlapping ranges of the 40 main layers.
 
 Each layer has 384 routed experts. The F32 router selects **six per token**. A shared expert also
 runs. Its gate and down projections use Q6_K and its up projection uses Q8_0. The [expert map](EXPERTS.md)
-lists the 392 selected IDs and all three formats by layer. The AVX2 path batches activations that need
+lists the 398 selected IDs and all three formats by layer. The AVX2 path batches activations that need
 the same IQ1_S rows. Other types use their own dot products.
 
 DSpark proposes up to five tokens per step. Each draft block uses three of its 128 experts.

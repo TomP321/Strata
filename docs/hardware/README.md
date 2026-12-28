@@ -3,7 +3,7 @@
 [Italiano](README.it.md) · [Strata](../../README.md) · [Install](../INSTALL.md) · [Optimizations](../optimizations/README.md) · [Expert map](../EXPERTS.md)
 
 We ran **DeepSeek-V4.1-Flash-1214 Abliterated** in one session on the following machine.
-The [nine model files](../INSTALL.md#put-the-files-together) take **310.91 GiB** on the NVMe drive.
+The [nine model files](../INSTALL.md#put-the-files-together) take **310.99 GiB** on the NVMe drive.
 The model uses both cards, system memory and the drive together.
 
 | Part | Development machine |
@@ -24,15 +24,15 @@ Use `nvidia-smi` during a request to see what the cards draw.
 | --- | ---: | ---: |
 | Main layers | 0–19 | 20–39 |
 | Shared experts from Mix-256G | 20 | 20 |
-| Routed experts fixed in VRAM from Mix-256G | 165 | 227 |
-| All resident routed experts, including the fixed ones | 721 | 749 |
-| VRAM in use after loading | 15,588 MiB | 15,584 MiB |
+| Routed experts fixed in VRAM from Mix-256G | 170 | 228 |
+| All resident routed experts, including the fixed ones | 717 | 748 |
+| VRAM in use after loading | 15,594 MiB | 15,586 MiB |
 
 CUDA 0 also runs the BF16 vision tower and DSpark. The three draft blocks have numbers 40–42 in
-the engine. They account for 24 of the 721 resident experts on this card. CUDA 1 runs the Q6_K output head.
+the engine. They account for 24 of the 717 resident experts on this card. CUDA 1 runs the Q6_K output head.
 
-The [startup report](../../engine/src/dsv41/ds4_model.cu) counted **1,470** resident routed experts
-and **14,274** on the CPU side, across the main and draft blocks. All 14,274 were copied into RAM
+The [startup report](../../engine/src/dsv41/ds4_model.cu) counted **1,465** resident routed experts
+and **14,279** on the CPU side, across the main and draft blocks. All 14,279 were copied into RAM
 (104.9 GB) on the two NUMA nodes. Shared experts are counted separately. The resident count leaves out
 spare slots and temporary copies. It can change with the free memory at startup.
 
@@ -48,7 +48,7 @@ nvidia-smi --query-gpu=index,name,memory.used,memory.total,power.limit --format=
 df -h .
 ```
 
-After the server loads, check the layer split and the line ending in `40 shared, 392 routed` in
+After the server loads, check the layer split and the line ending in `40 shared, 398 routed` in
 `terminal/.state/server.log`. Run `terminal/strata check` to check the file sizes and settings before starting.
 
 ## Moving to one Xeon

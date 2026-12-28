@@ -42,9 +42,9 @@ def read_layers() -> list[dict]:
                     or len(ids) != len(set(ids)) or not set(ids) <= set(range(384))):
                 raise ValueError(f"Check the IDs for layer {layer}")
             item = {"layer": layer, "gpu": gpu, "ids": ids}
-            for topic in ("ai", "security", "field"):
+            for topic in ("ai", "security", "field", "recurring"):
                 item[topic] = sorted(map(int, row[topic + "_ids"].split()))
-            added = item["ai"] + item["security"] + item["field"]
+            added = item["ai"] + item["security"] + item["field"] + item["recurring"]
             if len(set(added)) != len(added) or not set(added) <= set(ids):
                 raise ValueError(f"Check the calibration IDs for layer {layer}")
             for kind in ("base", "selected", "shared"):
@@ -61,9 +61,9 @@ def read_layers() -> list[dict]:
             layers.append(item)
     if len(layers) != 40 or matrices or any(item["shared"] != ["Q6_K", "Q8_0", "Q6_K"] for item in layers):
         raise ValueError("The map must cover all 40 shared experts and every selected expert")
-    counts = [sum(len(item[key]) for item in layers) for key in ("ids", "ai", "security", "field")]
-    if counts != [392, 11, 10, 51]:
-        raise ValueError("Check the 392 selected experts and the three calibration groups")
+    counts = [sum(len(item[key]) for item in layers) for key in ("ids", "ai", "security", "field", "recurring")]
+    if counts != [398, 11, 10, 51, 6]:
+        raise ValueError("Check the 398 selected experts and the four calibration groups")
     return layers
 
 
@@ -74,7 +74,8 @@ def svg(layers: list[dict]) -> str:
         '<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="548" viewBox="0 0 1040 548"',
         '     font-family="system-ui, sans-serif" font-size="14" fill="#192d38" role="img" aria-labelledby="title info">',
         '  <title id="title">DeepSeek V4.1 Flash 1214</title>',
-        f'  <desc id="info">{total} routed experts from Mix-256G in green and 40 shared in amber. Brown squares mark 51 from Python code reviews.</desc>',
+        f'  <desc id="info">{total} routed experts from Mix-256G in green and 40 shared in amber. '
+        'Brown squares mark 51 from Python code reviews. Red triangles mark six frequent IDs.</desc>',
         '  <rect x="1" y="1" width="1038" height="546" rx="14" fill="#fbfcfc" stroke="#cdd8dd"/>',
     ]
 
@@ -86,22 +87,26 @@ def svg(layers: list[dict]) -> str:
 
     base, selected, shared = "#dae4ea", "#00745e", "#c17016"
     for start, color, label in ((27, base, f"Mix-128G · {40 * 384 - total:,}"),
-                                (223, selected, f"Mix-256G · {total}"),
-                                (400, shared, "S · 40 × Q6_K / Q8_0 / Q6_K")):
+                                (210, selected, f"Mix-256G · {total}"),
+                                (375, shared, "S · 40 × Q6_K / Q8_0 / Q6_K")):
         rect(start, 23, 16, 16, color)
-        text(start + 24, 37, label, ' font-weight="600" font-size="16"')
+        text(start + 24, 37, label, ' font-weight="600" font-size="15"')
+
     def marker(x, y, topic):
         if topic == "ai":
             parts.append(f'  <path d="M{x} {y - 5}l5 5 -5 5 -5 -5z" fill="#264ba6" stroke="white"/>')
+        elif topic == "recurring":
+            parts.append(f'  <path d="M{x} {y - 5}l5 9h-10z" fill="#c13224" stroke="white"/>')
         elif topic == "field":
             parts.append(f'  <rect x="{x - 3.5}" y="{y - 3.5}" width="7" height="7" fill="#99512b" stroke="white"/>')
         else:
             parts.append(f'  <circle cx="{x}" cy="{y}" r="4.5" fill="#882861" stroke="white"/>')
 
-    for pos, topic, label in ((698, "ai", "AI"), (792, "security", "SEC"), (897, "field", "Code")):
+    for pos, topic, label in ((650, "ai", "AI"), (731, "security", "SEC"),
+                              (826, "field", "Code"), (932, "recurring", "Freq.")):
         marker(pos, 31, topic)
         count = sum(len(row[topic]) for row in layers)
-        text(pos + 12, 37, f"{label} · {count}", ' font-size="16" font-weight="600"')
+        text(pos + 12, 37, f"{label} · {count}", ' font-size="14" font-weight="600"')
     rect(24, 55, 992, 1, "#cdd8dd")
     rect(520, 69, 1, 455, "#cdd8dd")
     for gpu in (0, 1):
@@ -126,7 +131,7 @@ def svg(layers: list[dict]) -> str:
             for expert in row["ids"]:
                 rect(x + expert, y - 1, 1, 16, selected)
                 parts.append(f'  <circle cx="{x + expert + .5}" cy="{y + 7}" r="1.5" fill="{selected}"/>')
-            for topic in ("ai", "security", "field"):
+            for topic in ("ai", "security", "field", "recurring"):
                 for expert in row[topic]:
                     marker(x + expert + .5, y + 7, topic)
             text(x + 414, y + 12, len(row["ids"]), ' text-anchor="end" fill="#006653" font-weight="600"')
@@ -148,7 +153,7 @@ def table(layers: list[dict]) -> str:
 
 def groups(layers: list[dict]) -> str:
     lines = []
-    for key, label in (("ai", "AI"), ("security", "SEC"), ("field", "Code")):
+    for key, label in (("ai", "AI"), ("security", "SEC"), ("field", "Code"), ("recurring", "Freq.")):
         ids = [f"L{row['layer']}/{i}" for row in layers for i in row[key]]
         lines.append(f"- **{label} · {len(ids)}** " + ", ".join(ids) + ".")
     return "\n".join(lines)

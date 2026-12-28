@@ -42,11 +42,11 @@ abbiamo sostituito.
 | Fornitore | File | Spazio |
 | --- | --- | ---: |
 | **OrcaRouter · Mix-128G** | Parti 1, 3, 4 e 5 · proiettore BF16 | 107,05 GiB |
-| **OrcaRouter · Mix-256G** | 40 esperti condivisi e 392 instradati | 6,81 GiB |
+| **OrcaRouter · Mix-256G** | 40 esperti condivisi e 398 instradati | 6,89 GiB |
 | **DeepSeek · Engram** | Due tabelle MXFP8 originali | 189,13 GiB |
 | **ISTA-DASLab · DSpark** | MXFP4 · 1 predittore di bozze | 7,92 GiB |
 
-**310,91 GiB su disco** per i nove file, 333.841.280.392 byte in tutto. Una sessione, fino a 1.048.576 token di contesto e 393.216 token fra ragionamento e risposta, entro lo spazio lasciato dal prompt. Ragionamento **Max**, MTP attivo.
+**310,99 GiB su disco** per i nove file, 333.920.631.368 byte in tutto. Una sessione, fino a 1.048.576 token di contesto e 393.216 token fra ragionamento e risposta, entro lo spazio lasciato dal prompt. Ragionamento **Max**, MTP attivo.
 
 Il Terminale legge dall'NVMe le righe delle [tabelle Engram originali di DeepSeek](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214) quando servono ai layer 1 e 14. Le immagini passano sulla prima scheda attraverso il proiettore BF16 dello stesso checkpoint Abliterated del modello principale.
 
@@ -62,11 +62,12 @@ mostra come le due schede si dividono il lavoro.
 
 ## Mappa degli esperti
 
-**392 esperti instradati e tutti i 40 condivisi** usano le matrici gate, up e down di Mix-256G.
-Gli altri 14.968 esperti instradati mantengono i pesi di Mix-128G. I rombi blu indicano gli 11 ID
+**398 esperti instradati e tutti i 40 condivisi** usano le matrici gate, up e down di Mix-256G.
+Gli altri 14.962 esperti instradati mantengono i pesi di Mix-128G. I rombi blu indicano gli 11 ID
 scelti sui campioni di sviluppo AI. I cerchi viola indicano i 10 scelti sui campioni di cybersecurity.
 I quadrati marroni indicano i 51 emersi durante le revisioni di codice Python. Questi 51 usano MXFP4
-per tutte e tre le matrici. I tre gruppi sono compresi nei 392.
+per tutte e tre le matrici. I triangoli rossi indicano sei ID frequenti nelle due revisioni e in due
+richieste per scrivere un Transformer. I quattro gruppi sono compresi nei 398.
 
 [![Mappa per layer e GPU. In verde i pesi Mix-256G. La S indica l’esperto condiviso.](../media/expert-map.svg)](ESPERTI.it.md)
 

@@ -37,6 +37,7 @@ i { width: 14px; height: 14px; border-radius: 2px; background: var(--base); bord
 #ai button { color: #264ba6; border-color: #b6c6ed }
 #security button { color: #882861; border-color: #e7bdcf }
 #field button { color: #854321; border-color: #e2c4ae }
+#recurring button { color: #a2291d; border-color: #efb6b0 }
 #source { display: block; font-size: 14px; color: var(--muted) }
 details { margin-bottom: 1.25em; font-size: 15px }
 summary { color: var(--green); font-weight: 650; cursor: pointer }
@@ -110,6 +111,7 @@ html[lang=it] [lang=en], html[lang=en] [lang=it] { display: none }
   <div id="ai" class="jump"><strong>AI</strong></div>
   <div id="security" class="jump"><strong>SEC</strong></div>
   <div id="field" class="jump"><strong>Code</strong></div>
+  <div id="recurring" class="jump"><strong>Freq.</strong></div>
 </details>
 <div class="gpu"><strong>GPU 0<small></small></strong><div class="layers"></div></div>
 <div class="gpu"><strong>GPU 1<small></small></strong><div class="layers"></div></div>
@@ -137,53 +139,53 @@ html[lang=it] [lang=en], html[lang=en] [lang=it] { display: none }
 <div id="grid" role="group" aria-labelledby="where"></div>
 <div id="same"></div>
 <footer>
-  <p lang="en">AI, SEC and Code show which samples led to a change. Code covers two Python code reviews. The router can pick these IDs for other topics too. IDs start at zero in each layer. The same number in another layer refers to different weights. Green, underlined IDs use all three Mix-256G matrices. The shared expert runs for every token. DSpark uses its own experts.</p>
-  <p lang="it">AI, SEC e Code indicano i campioni usati per la scelta. Code comprende due revisioni di codice Python. Il router può selezionare questi ID anche su altri argomenti. Gli ID ripartono da zero in ogni layer. Lo stesso numero in un altro layer indica pesi diversi. Gli ID verdi e sottolineati usano tutte e tre le matrici Mix-256G. L’esperto condiviso interviene per ogni token. DSpark usa esperti propri.</p>
+  <p lang="en">AI, SEC and Code mark samples on model development, cybersecurity and Python code reviews. Freq. marks six IDs used often in both reviews and in two requests to write a Transformer. The router can pick these IDs for other topics too. IDs start at zero in each layer. The same number in another layer refers to different weights. Green, underlined IDs use all three Mix-256G matrices. The shared expert runs for every token. DSpark uses its own experts.</p>
+  <p lang="it">AI, SEC e Code indicano i campioni di sviluppo AI, cybersecurity e revisione del codice Python. Freq. indica sei ID scelti spesso nelle due revisioni e in due richieste per scrivere un Transformer. Il router può selezionare questi ID anche su altri argomenti. Gli ID ripartono da zero in ogni layer. Lo stesso numero in un altro layer indica pesi diversi. Gli ID verdi e sottolineati usano tutte e tre le matrici Mix-256G. L’esperto condiviso interviene per ogni token. DSpark usa esperti propri.</p>
 </footer>
 </main>
 <!-- map -->
 <script type="application/json" id="layers">
 [
-{"layer":0,"gpu":0,"ids":[91,110,321,324],"ai":[],"security":[],"field":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ2_S","IQ2_S","IQ3_XXS"],"shared":["Q6_K","Q8_0","Q6_K"]},
-{"layer":1,"gpu":0,"ids":[136,150,213,217],"ai":[],"security":[],"field":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ2_S","IQ2_S","IQ3_XXS"],"shared":["Q6_K","Q8_0","Q6_K"]},
-{"layer":2,"gpu":0,"ids":[37,93,139,154,228,268,375],"ai":[],"security":[],"field":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ2_S","IQ2_S","IQ3_XXS"],"shared":["Q6_K","Q8_0","Q6_K"]},
-{"layer":3,"gpu":0,"ids":[26,148,167,224,226,330,349],"ai":[],"security":[],"field":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ2_S","IQ2_S","IQ3_XXS"],"shared":["Q6_K","Q8_0","Q6_K"]},
-{"layer":4,"gpu":0,"ids":[23,66,195,221,278],"ai":[],"security":[],"field":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","IQ2_S"],"shared":["Q6_K","Q8_0","Q6_K"]},
-{"layer":5,"gpu":0,"ids":[25,37,40,93,136,187,304,305,315,369],"ai":[],"security":[],"field":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","IQ3_XXS"],"shared":["Q6_K","Q8_0","Q6_K"]},
-{"layer":6,"gpu":0,"ids":[5,51,72,79,120,125,159,162,251,255,257,309,333],"ai":[],"security":[309],"field":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ2_S","IQ2_S","IQ3_XXS"],"shared":["Q6_K","Q8_0","Q6_K"]},
-{"layer":7,"gpu":0,"ids":[7,19,44,123,157,164,211,250,263,337],"ai":[],"security":[],"field":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ2_S","IQ2_S","IQ3_XXS"],"shared":["Q6_K","Q8_0","Q6_K"]},
-{"layer":8,"gpu":0,"ids":[14,29,67,164,178,186,222,229,248,320,350],"ai":[],"security":[],"field":[],"base":["IQ1_M","IQ1_M","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","IQ2_S"],"shared":["Q6_K","Q8_0","Q6_K"]},
-{"layer":9,"gpu":0,"ids":[66,77,107,134,150,168,197,258,263,266,285,302,308],"ai":[150],"security":[],"field":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","IQ3_XXS"],"shared":["Q6_K","Q8_0","Q6_K"]},
-{"layer":10,"gpu":0,"ids":[127,146,162,165,251,253,284,292,296,324,339],"ai":[],"security":[],"field":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","IQ3_XXS"],"shared":["Q6_K","Q8_0","Q6_K"]},
-{"layer":11,"gpu":0,"ids":[50,73,98,99,178,196,233,294,333],"ai":[],"security":[],"field":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","IQ3_XXS"],"shared":["Q6_K","Q8_0","Q6_K"]},
-{"layer":12,"gpu":0,"ids":[73,139,151,214,261,376],"ai":[],"security":[],"field":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","IQ3_XXS"],"shared":["Q6_K","Q8_0","Q6_K"]},
-{"layer":13,"gpu":0,"ids":[89,139,157,258,282],"ai":[],"security":[],"field":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","IQ3_S"],"shared":["Q6_K","Q8_0","Q6_K"]},
-{"layer":14,"gpu":0,"ids":[18,185,235,256,291,368,375],"ai":[256],"security":[],"field":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","IQ3_XXS"],"shared":["Q6_K","Q8_0","Q6_K"]},
-{"layer":15,"gpu":0,"ids":[4,34,61,66,192,272,326,347],"ai":[],"security":[],"field":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","MXFP4"],"shared":["Q6_K","Q8_0","Q6_K"]},
-{"layer":16,"gpu":0,"ids":[20,26,46,97,111,212,245,263,300,304,370],"ai":[],"security":[26],"field":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","IQ3_XXS"],"shared":["Q6_K","Q8_0","Q6_K"]},
-{"layer":17,"gpu":0,"ids":[36,55,67,146,161,197,212,220,275,329,360,370],"ai":[],"security":[146],"field":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","IQ3_S"],"shared":["Q6_K","Q8_0","Q6_K"]},
-{"layer":18,"gpu":0,"ids":[34,91,97,117,147,267,375],"ai":[],"security":[],"field":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","IQ3_XXS"],"shared":["Q6_K","Q8_0","Q6_K"]},
-{"layer":19,"gpu":0,"ids":[10,128,194,264,285],"ai":[],"security":[],"field":[],"base":["IQ1_S","IQ1_S","IQ1_M"],"selected":["IQ3_XXS","IQ3_XXS","IQ3_XXS"],"shared":["Q6_K","Q8_0","Q6_K"]},
-{"layer":20,"gpu":1,"ids":[42,51,94,143,196,279,280,282,307],"ai":[],"security":[],"field":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","MXFP4"],"shared":["Q6_K","Q8_0","Q6_K"]},
-{"layer":21,"gpu":1,"ids":[4,15,62,89,151,177,208,211,251,304,327,366,367],"ai":[],"security":[304],"field":[],"base":["IQ1_M","IQ1_M","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","IQ3_S"],"shared":["Q6_K","Q8_0","Q6_K"]},
-{"layer":22,"gpu":1,"ids":[52,121,131,158,277,288,342,373,377],"ai":[],"security":[288],"field":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","IQ3_S"],"shared":["Q6_K","Q8_0","Q6_K"]},
-{"layer":23,"gpu":1,"ids":[60,81,97,152,171,205,358,373],"ai":[],"security":[],"field":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_S","IQ3_S","MXFP4"],"shared":["Q6_K","Q8_0","Q6_K"]},
-{"layer":24,"gpu":1,"ids":[2,10,12,47,57,138,139,140,176,183,225,237,262,326,332,367,383],"ai":[],"security":[140],"field":[2,183,225,237,262,367],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["MXFP4","MXFP4","MXFP4"],"shared":["Q6_K","Q8_0","Q6_K"]},
-{"layer":25,"gpu":1,"ids":[7,45,67,111,211,231,260,288,293,321,323,347,359,362],"ai":[],"security":[362],"field":[111,211,288,293],"base":["IQ1_S","IQ1_S","IQ2_XXS"],"selected":["MXFP4","MXFP4","MXFP4"],"shared":["Q6_K","Q8_0","Q6_K"]},
-{"layer":26,"gpu":1,"ids":[37,63,93,116,134,136,204,206,228,262,265,276,309,333,341],"ai":[63],"security":[],"field":[37,93,204,206,228,309,333],"base":["IQ1_S","IQ1_S","IQ1_M"],"selected":["MXFP4","MXFP4","MXFP4"],"shared":["Q6_K","Q8_0","Q6_K"]},
-{"layer":27,"gpu":1,"ids":[3,69,77,89,101,105,148,250,264,285,362,363,368],"ai":[363],"security":[],"field":[3,101,148,250,285,362,368],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["MXFP4","MXFP4","MXFP4"],"shared":["Q6_K","Q8_0","Q6_K"]},
-{"layer":28,"gpu":1,"ids":[11,38,44,101,141,175,181,213,249,262,296,330,332,334,348,352,367],"ai":[352],"security":[],"field":[141,249,262,296,330,334],"base":["IQ1_M","IQ1_M","IQ2_XXS"],"selected":["MXFP4","MXFP4","MXFP4"],"shared":["Q6_K","Q8_0","Q6_K"]},
-{"layer":29,"gpu":1,"ids":[9,55,72,75,103,116,160,171,187,225,258,289,308,318,347,376],"ai":[],"security":[],"field":[116,160,171,258,308,318,347,376],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["MXFP4","MXFP4","MXFP4"],"shared":["Q6_K","Q8_0","Q6_K"]},
-{"layer":30,"gpu":1,"ids":[2,48,95,99,110,112,137,161,171,209,233,263,355,356,379],"ai":[2],"security":[],"field":[48,95,112,209,233,355],"base":["IQ1_S","IQ1_S","IQ1_M"],"selected":["MXFP4","MXFP4","MXFP4"],"shared":["Q6_K","Q8_0","Q6_K"]},
-{"layer":31,"gpu":1,"ids":[19,40,52,88,141,229,276,287,312,360,372,376],"ai":[],"security":[],"field":[],"base":["IQ1_M","IQ1_M","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","MXFP4"],"shared":["Q6_K","Q8_0","Q6_K"]},
-{"layer":32,"gpu":1,"ids":[19,29,56,90,122,193,201,221,234,248,283,303,309,325],"ai":[221],"security":[],"field":[19,29,90,234,303,309,325],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["MXFP4","MXFP4","MXFP4"],"shared":["Q6_K","Q8_0","Q6_K"]},
-{"layer":33,"gpu":1,"ids":[13,16,134,161,169,198,207,228,274,306,339,359],"ai":[198,306],"security":[207,228],"field":[],"base":["IQ1_S","IQ1_S","IQ2_XXS"],"selected":["IQ3_XXS","IQ3_XXS","MXFP4"],"shared":["Q6_K","Q8_0","Q6_K"]},
-{"layer":34,"gpu":1,"ids":[65,69,73,120,162,178,235,287],"ai":[65],"security":[287],"field":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["MXFP4","MXFP4","IQ3_S"],"shared":["Q6_K","Q8_0","Q6_K"]},
-{"layer":35,"gpu":1,"ids":[59,61,70,89,141,215,237,266,293,324],"ai":[215],"security":[],"field":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","IQ3_XXS"],"shared":["Q6_K","Q8_0","Q6_K"]},
-{"layer":36,"gpu":1,"ids":[19,140,158,313,326,346,351],"ai":[],"security":[],"field":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","IQ3_S"],"shared":["Q6_K","Q8_0","Q6_K"]},
-{"layer":37,"gpu":1,"ids":[19,38,228,234],"ai":[],"security":[],"field":[],"base":["IQ1_S","IQ1_S","IQ1_M"],"selected":["IQ3_XXS","IQ3_XXS","MXFP4"],"shared":["Q6_K","Q8_0","Q6_K"]},
-{"layer":38,"gpu":1,"ids":[10,24,70,107,118,131,148,354],"ai":[],"security":[],"field":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","IQ3_XXS"],"shared":["Q6_K","Q8_0","Q6_K"]},
-{"layer":39,"gpu":1,"ids":[76,180,216,258,332,349],"ai":[],"security":[],"field":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","MXFP4"],"shared":["Q6_K","Q8_0","Q6_K"]}
+{"layer":0,"gpu":0,"ids":[91,110,321,324],"ai":[],"security":[],"field":[],"recurring":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ2_S","IQ2_S","IQ3_XXS"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":1,"gpu":0,"ids":[136,150,213,217],"ai":[],"security":[],"field":[],"recurring":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ2_S","IQ2_S","IQ3_XXS"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":2,"gpu":0,"ids":[37,93,139,154,228,268,315,375],"ai":[],"security":[],"field":[],"recurring":[315],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ2_S","IQ2_S","IQ3_XXS"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":3,"gpu":0,"ids":[26,148,167,224,226,325,330,349],"ai":[],"security":[],"field":[],"recurring":[325],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ2_S","IQ2_S","IQ3_XXS"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":4,"gpu":0,"ids":[23,66,156,195,221,278],"ai":[],"security":[],"field":[],"recurring":[156],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","IQ2_S"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":5,"gpu":0,"ids":[25,37,40,93,136,187,304,305,315,369],"ai":[],"security":[],"field":[],"recurring":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","IQ3_XXS"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":6,"gpu":0,"ids":[5,51,72,79,120,125,159,162,251,255,257,309,333],"ai":[],"security":[309],"field":[],"recurring":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ2_S","IQ2_S","IQ3_XXS"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":7,"gpu":0,"ids":[7,19,44,123,157,164,211,250,263,337],"ai":[],"security":[],"field":[],"recurring":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ2_S","IQ2_S","IQ3_XXS"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":8,"gpu":0,"ids":[14,29,67,164,178,186,222,229,248,320,350],"ai":[],"security":[],"field":[],"recurring":[],"base":["IQ1_M","IQ1_M","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","IQ2_S"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":9,"gpu":0,"ids":[66,77,107,134,150,168,197,258,263,266,285,302,308],"ai":[150],"security":[],"field":[],"recurring":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","IQ3_XXS"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":10,"gpu":0,"ids":[127,146,162,165,251,253,284,292,296,324,339],"ai":[],"security":[],"field":[],"recurring":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","IQ3_XXS"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":11,"gpu":0,"ids":[35,50,73,98,99,178,196,233,294,333],"ai":[],"security":[],"field":[],"recurring":[35],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","IQ3_XXS"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":12,"gpu":0,"ids":[73,139,151,214,261,376],"ai":[],"security":[],"field":[],"recurring":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","IQ3_XXS"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":13,"gpu":0,"ids":[89,139,157,258,282],"ai":[],"security":[],"field":[],"recurring":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","IQ3_S"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":14,"gpu":0,"ids":[18,146,185,235,256,291,368,375],"ai":[256],"security":[],"field":[],"recurring":[146],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","IQ3_XXS"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":15,"gpu":0,"ids":[4,34,61,66,192,272,326,347],"ai":[],"security":[],"field":[],"recurring":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","MXFP4"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":16,"gpu":0,"ids":[20,26,46,97,111,212,245,263,300,304,370],"ai":[],"security":[26],"field":[],"recurring":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","IQ3_XXS"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":17,"gpu":0,"ids":[36,55,67,146,161,197,212,220,275,329,360,370],"ai":[],"security":[146],"field":[],"recurring":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","IQ3_S"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":18,"gpu":0,"ids":[34,91,97,117,147,267,375],"ai":[],"security":[],"field":[],"recurring":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","IQ3_XXS"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":19,"gpu":0,"ids":[10,128,194,264,285],"ai":[],"security":[],"field":[],"recurring":[],"base":["IQ1_S","IQ1_S","IQ1_M"],"selected":["IQ3_XXS","IQ3_XXS","IQ3_XXS"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":20,"gpu":1,"ids":[19,42,51,94,143,196,279,280,282,307],"ai":[],"security":[],"field":[],"recurring":[19],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","MXFP4"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":21,"gpu":1,"ids":[4,15,62,89,151,177,208,211,251,304,327,366,367],"ai":[],"security":[304],"field":[],"recurring":[],"base":["IQ1_M","IQ1_M","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","IQ3_S"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":22,"gpu":1,"ids":[52,121,131,158,277,288,342,373,377],"ai":[],"security":[288],"field":[],"recurring":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","IQ3_S"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":23,"gpu":1,"ids":[60,81,97,152,171,205,358,373],"ai":[],"security":[],"field":[],"recurring":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_S","IQ3_S","MXFP4"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":24,"gpu":1,"ids":[2,10,12,47,57,138,139,140,176,183,225,237,262,326,332,367,383],"ai":[],"security":[140],"field":[2,183,225,237,262,367],"recurring":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["MXFP4","MXFP4","MXFP4"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":25,"gpu":1,"ids":[7,45,67,111,211,231,260,288,293,321,323,347,359,362],"ai":[],"security":[362],"field":[111,211,288,293],"recurring":[],"base":["IQ1_S","IQ1_S","IQ2_XXS"],"selected":["MXFP4","MXFP4","MXFP4"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":26,"gpu":1,"ids":[37,63,93,116,134,136,204,206,228,262,265,276,309,333,341],"ai":[63],"security":[],"field":[37,93,204,206,228,309,333],"recurring":[],"base":["IQ1_S","IQ1_S","IQ1_M"],"selected":["MXFP4","MXFP4","MXFP4"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":27,"gpu":1,"ids":[3,69,77,89,101,105,148,250,264,285,362,363,368],"ai":[363],"security":[],"field":[3,101,148,250,285,362,368],"recurring":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["MXFP4","MXFP4","MXFP4"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":28,"gpu":1,"ids":[11,38,44,101,141,175,181,213,249,262,296,330,332,334,348,352,367],"ai":[352],"security":[],"field":[141,249,262,296,330,334],"recurring":[],"base":["IQ1_M","IQ1_M","IQ2_XXS"],"selected":["MXFP4","MXFP4","MXFP4"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":29,"gpu":1,"ids":[9,55,72,75,103,116,160,171,187,225,258,289,308,318,347,376],"ai":[],"security":[],"field":[116,160,171,258,308,318,347,376],"recurring":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["MXFP4","MXFP4","MXFP4"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":30,"gpu":1,"ids":[2,48,95,99,110,112,137,161,171,209,233,263,355,356,379],"ai":[2],"security":[],"field":[48,95,112,209,233,355],"recurring":[],"base":["IQ1_S","IQ1_S","IQ1_M"],"selected":["MXFP4","MXFP4","MXFP4"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":31,"gpu":1,"ids":[19,40,52,88,141,229,276,287,312,360,372,376],"ai":[],"security":[],"field":[],"recurring":[],"base":["IQ1_M","IQ1_M","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","MXFP4"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":32,"gpu":1,"ids":[19,29,56,90,122,193,201,221,234,248,283,303,309,325],"ai":[221],"security":[],"field":[19,29,90,234,303,309,325],"recurring":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["MXFP4","MXFP4","MXFP4"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":33,"gpu":1,"ids":[13,16,134,161,169,198,207,228,274,306,339,359],"ai":[198,306],"security":[207,228],"field":[],"recurring":[],"base":["IQ1_S","IQ1_S","IQ2_XXS"],"selected":["IQ3_XXS","IQ3_XXS","MXFP4"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":34,"gpu":1,"ids":[65,69,73,120,162,178,235,287],"ai":[65],"security":[287],"field":[],"recurring":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["MXFP4","MXFP4","IQ3_S"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":35,"gpu":1,"ids":[59,61,70,89,141,215,237,266,293,324],"ai":[215],"security":[],"field":[],"recurring":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","IQ3_XXS"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":36,"gpu":1,"ids":[19,140,158,313,326,346,351],"ai":[],"security":[],"field":[],"recurring":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","IQ3_S"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":37,"gpu":1,"ids":[19,38,228,234],"ai":[],"security":[],"field":[],"recurring":[],"base":["IQ1_S","IQ1_S","IQ1_M"],"selected":["IQ3_XXS","IQ3_XXS","MXFP4"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":38,"gpu":1,"ids":[10,24,70,107,118,131,148,354],"ai":[],"security":[],"field":[],"recurring":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","IQ3_XXS"],"shared":["Q6_K","Q8_0","Q6_K"]},
+{"layer":39,"gpu":1,"ids":[76,180,216,258,332,349],"ai":[],"security":[],"field":[],"recurring":[],"base":["IQ1_S","IQ1_S","IQ1_S"],"selected":["IQ3_XXS","IQ3_XXS","MXFP4"],"shared":["Q6_K","Q8_0","Q6_K"]}
 ]
 </script>
 <!-- /map -->
@@ -227,7 +229,7 @@ function showLayer(next) {
 }
 
 const jumps = [];
-for (const topic of ["ai", "security", "field"]) {
+for (const topic of ["ai", "security", "field", "recurring"]) {
   for (const row of layers) {
     for (const expert of row[topic]) {
       const b = button("L" + row.layer + "/" + expert, () => choose(row.layer, expert));
@@ -277,7 +279,8 @@ function render() {
   $("state").textContent = changed ? "Mix-128G → Mix-256G" : tr("Mix-128G · unchanged", "Mix-128G · invariato");
   $("source").textContent = row.ai.includes(id) ? tr("AI model development sample", "Campione di sviluppo AI")
     : row.security.includes(id) ? tr("Cybersecurity sample", "Campione di cybersecurity")
-    : row.field.includes(id) ? tr("Python code reviews · MXFP4", "Revisioni di codice Python · MXFP4") : "";
+    : row.field.includes(id) ? tr("Python code reviews · MXFP4", "Revisioni di codice Python · MXFP4")
+    : row.recurring.includes(id) ? tr("Frequent in all four traces", "Frequente in tutte e quattro le tracce") : "";
   document.querySelectorAll("tbody td").forEach((cell, index) => {
     cell.textContent = index < 3 ? before[index] : after[index - 3];
     cell.classList.toggle("diff", index >= 3 && after[index - 3] !== before[index - 3]);

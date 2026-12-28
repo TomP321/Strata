@@ -15,7 +15,7 @@ MXFP8 Engram tables, the Abliterated BF16 projector and the DSpark predictor.
   Setup uses `CUDACXX` when set, then `/usr/local/cuda/bin/nvcc`, then the first `nvcc` on `PATH`.
   On machines with two toolkits, check the compiler in `engine/build/CMakeCache.txt` before rebuilding.
 - Git, GNU patch, the OpenSSL development headers and libcrypto, Python 3.10 or newer with venv and pip, Bash, a current curl (7.83.1 or later), jq, file and the usual Linux command line tools.
-- 333,841,280,392 bytes (310.91 GiB) on an NVMe drive for the nine model files. Allow space for the build, Python,
+- 333,920,631,368 bytes (310.99 GiB) on an NVMe drive for the nine model files. Allow space for the build, Python,
   the file cache and logs as well.
 - For a first download, request access to OrcaRouter's files on the
   [model card](https://huggingface.co/orcarouter/DeepSeek-V4.1-Flash-1214-abliterated-GGUF).
@@ -44,7 +44,7 @@ deepseek41-orcarouter/
     model-00047-of-00048.safetensors
     model-00048-of-00048.safetensors
   experts-256g/
-    4279b2a9f09144c9fa529b4bec950bce4b6194d030aaeb49ad17de0d774e8cdd.gguf
+    4c299c782fa590a1f6594f7f788bb69e87e136e602fdc69b02334b6672f45664.gguf
   dspark/
     dspark-DeepSeek-V4.1-Flash-1214-MXFP4.gguf
 ```
@@ -52,16 +52,16 @@ deepseek41-orcarouter/
 | Files | Source | Size |
 | --- | --- | ---: |
 | Four GGUF files and the BF16 projector | [OrcaRouter](https://huggingface.co/orcarouter/DeepSeek-V4.1-Flash-1214-abliterated-GGUF) | 114,948,200,928 bytes · 107.05 GiB |
-| Selected Mix-256G experts | [Matrix offsets](../terminal/recipe/experts-256g.csv) | 7,313,721,856 bytes · 6.81 GiB |
+| Selected Mix-256G experts | [Matrix offsets](../terminal/recipe/experts-256g.csv) | 7,393,072,832 bytes · 6.89 GiB |
 | Layers 1 and 14, MXFP8 | [DeepSeek](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214) | 203,073,077,576 bytes · 189.13 GiB |
 | DSpark MXFP4 draft predictor | [ISTA-DASLab](https://huggingface.co/ISTA-DASLab/DeepSeek-V4.1-Flash-1214-GSQ-RCO-GGUF#speculative-decoding) | 8,506,280,032 bytes · 7.92 GiB |
-| All nine files | | 333,841,280,392 bytes · 310.91 GiB |
+| All nine files | | 333,920,631,368 bytes · 310.99 GiB |
 
 Part 2 of Mix-128G holds the IQ4_NL Engram tables. Skip it. The Terminal passes `--engram` for the two original
 DeepSeek files. The engine reads the rows it needs on demand. Keep the matched BF16 projector for the
 Abliterated model. Vision runs on CUDA 0. DSpark proposes tokens for the main model to verify.
 
-The downloader reads 1,296 byte ranges from Mix-256G. It checks each matrix and the complete expert file.
+The downloader reads 1,314 byte ranges from Mix-256G. It checks each matrix and the complete expert file.
 A partial file resumes at the first missing or damaged matrix. The five large donor shards can stay on Hugging Face.
 
 Use `export STRATA_MODEL_DIR=/path/to/deepseek41-orcarouter` if the folder is outside the checkout. Otherwise the
@@ -80,7 +80,7 @@ unset HF_TOKEN
 ```
 
 - `terminal/.venv/bin/python terminal/tools/strata_weights.py --download` resumes partial files and verifies every digest.
-- `terminal/.venv/bin/python terminal/tools/strata_weights.py --verify` reads all 310.91 GiB. Run it once for an existing download.
+- `terminal/.venv/bin/python terminal/tools/strata_weights.py --verify` reads all 310.99 GiB. Run it once for an existing download.
 - `terminal/strata check` checks sizes, the first GGUF, the tokenizer, the expert profile and the run config without loading the model.
 
 To check files you placed by hand with `sha256sum`, run this from the checkout. It reads all nine files once.
@@ -101,7 +101,7 @@ This release serves one model and reads one folder. None of these steps deletes 
 - Keep parts 1, 3, 4 and 5, the projector and DSpark when you already have the pinned files.
   Compare their names and digests with the [file list](orcarouter-mix-128g.sha256). The downloader
   checks files already in place. Allow space for the missing files, including both original Engram
-  tables and the 6.81 GiB expert file if needed.
+  tables and the 6.89 GiB expert file if needed.
 - Point `STRATA_MODEL_DIR` at the new folder wherever you set it, including your shell profile and the systemd unit.
   `cp -n` keeps a unit you installed earlier, so compare it with `terminal/strata-deepseek-1214.service` by hand.
 - Stop a server from the earlier release before you start this one. Under systemd, use
@@ -110,7 +110,7 @@ This release serves one model and reads one folder. None of these steps deletes 
 - Keep the older files until `terminal/strata check` passes and a first chat works. If the drive cannot hold both
   sets, move the older folder to another drive first.
 
-After a successful start, look for `engram=MXFP8_SF` and `40 shared, 392 routed` in the engine log.
+After a successful start, look for `engram=MXFP8_SF` and `40 shared, 398 routed` in the engine log.
 Only after the checks pass, remove any superseded expert file and the unused part 2 from this model
 folder if no other service needs them. Keep all nine files in the manifest under their original names.
 

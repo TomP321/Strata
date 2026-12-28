@@ -14,7 +14,7 @@ class Mix128G(unittest.TestCase):
     def test_files(self):
         rows = weights.required()
         self.assertEqual(len(rows), 9)
-        self.assertEqual(sum(r["bytes"] for r in rows.values()), 333_841_280_392)
+        self.assertEqual(sum(r["bytes"] for r in rows.values()), 333_920_631_368)
         for i in (1, 3, 4, 5):
             name = f"DeepSeek-V4.1-Flash-1214-abliterated-Mix-128G-{i:05d}-of-00005.gguf"
             self.assertEqual(rows[name]["path"], "Mix-128G/" + name)
@@ -30,8 +30,8 @@ class Mix128G(unittest.TestCase):
         self.assertEqual(expert, "experts-256g/" + rows[expert]["sha256"] + ".gguf")
         header, pieces = weights.expert_layout(rows[expert])
         self.assertTrue(header.startswith(b"GGUF"))
-        self.assertEqual(len(pieces), 1296)
-        self.assertEqual(len(header) + sum(r[2] for r in pieces), 7_313_721_856)
+        self.assertEqual(len(pieces), 1314)
+        self.assertEqual(len(header) + sum(r[2] for r in pieces), 7_393_072_832)
         with self.assertRaisesRegex(ValueError, "offsets"):
             weights.expert_layout(dict(rows[expert], ranges_sha256="0" * 64))
         digest = weights.ROOT.parent / "docs/orcarouter-mix-128g.sha256"
@@ -40,12 +40,27 @@ class Mix128G(unittest.TestCase):
 
     def test_selected_experts(self):
         layers = experts.read_layers()
-        for gpu, count in enumerate((165, 227)):
+        for gpu, count in enumerate((170, 228)):
             self.assertEqual(sum(len(row["ids"]) for row in layers if row["gpu"] == gpu), count)
         native = [row for row in layers if row["selected"] == ["MXFP4"] * 3]
         self.assertEqual(sum(len(row["ids"]) for row in native), 121)
         self.assertEqual(sum(len(row["field"]) for row in native), 51)
         self.assertEqual(sum(len(row["field"]) for row in native if row["base"][2] == "IQ2_XXS"), 10)
+
+    def test_recurring_experts(self):
+        layers = experts.read_layers()
+        expected = {
+            (2, 315): ["IQ2_S", "IQ2_S", "IQ3_XXS"],
+            (3, 325): ["IQ2_S", "IQ2_S", "IQ3_XXS"],
+            (4, 156): ["IQ3_XXS", "IQ3_XXS", "IQ2_S"],
+            (11, 35): ["IQ3_XXS"] * 3,
+            (14, 146): ["IQ3_XXS"] * 3,
+            (20, 19): ["IQ3_XXS", "IQ3_XXS", "MXFP4"],
+        }
+        actual = {(row["layer"], i): row["selected"] for row in layers for i in row["recurring"]}
+        self.assertEqual(actual, expected)
+        for layer, _ in expected:
+            self.assertEqual(layers[layer]["base"], ["IQ1_S"] * 3)
 
     def test_access_and_resume(self):
         data = b"GGUF fixture"
