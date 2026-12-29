@@ -51,12 +51,13 @@
     "DS4_LOCAL_STAGE_X2": "1",
     "DS4_LOCAL_CONTEXT_MARK": "128803",
     "DS4_LOCAL_PREFILL_NUMA": "1",
+    "DS4_LOCAL_PREFILL_PAIR": "1",
     "STRATA_DS4_DSPARK_CUM": "0.50",
     "DS4_LOCAL_WINDOW": "3",
     "DS4_LOCAL_IQ1S": "1",
     "DS4_DSPARK_HOT_EXP": "9",
     "DS4_LOCAL_Q6_HEAD": "1",
-    "DS4_READERS": "8"
+    "DS4_READERS": "4"
   },
   "context": 1048576,
   "user_args": [

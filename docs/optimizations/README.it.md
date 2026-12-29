@@ -109,14 +109,65 @@ avrebbe accettato.
 
 ## Come leggere un prompt nuovo
 
-I prompt con almeno 192 token nuovi usano il prefill a blocchi. Strata legge fino a 8.192 token con otto lettori per
-GPU.
+I prompt con almeno 192 token nuovi usano il prefill a blocchi. Strata legge fino a 8.192 token per
+blocco con quattro lettori per GPU.
 
 Strata usa il bus PCI per individuare le CPU locali a ciascuna scheda. Quando è possibile i lettori vengono eseguiti
 su quelle CPU. Altrimenti seguono l'affinità del processo.
 
 Strata sceglie il percorso in base alla parte che deve leggere. Una breve modifica verso la fine di una
 conversazione lunga può seguire il percorso per finestre di 16 token anche se l'intera cronologia è molto lunga.
+
+Con `DS4_LOCAL_PREFILL_PAIR=1` entrambe le RTX 4060 Ti possono lavorare sullo stesso layer. Prima che il
+primo blocco arrivi al layer 20, la seconda scheda aiuta la prima. Dopo aver inviato l'ultimo blocco,
+la prima può aiutare la seconda. Nel mezzo le schede lavorano su blocchi diversi come di consueto.
+
+La scheda che gestisce il layer affida all'altra interi gruppi di esperti. Ciascuna usa il proprio
+collegamento PCIe per leggere i pesi dalla RAM. La seconda GPU restituisce le righe FP32 usando un
+buffer libero già previsto per lo scambio dei blocchi. La scheda che gestisce il layer le somma
+nell'ordine originale. I sei esperti scelti per token e i confini dei gruppi restano gli stessi.
+Se all'altra GPU serve un peso su disco, la scheda che gestisce il layer lo esegue per intero.
+
+Con questa impostazione i kernel di prefill possono anche riutilizzare le copie FP16 delle attivazioni
+e delle matrici di proiezione. Sui contesti lunghi un thread calcola i punteggi per due chiavi
+dell'indice. I kernel per gli esperti con poche righe continuano a partire dalle attivazioni FP32.
+
+La [configurazione](../../terminal/recipe/deepseek-1214.json) attiva questa modalità per le due schede.
+Per tornare alle impostazioni precedenti, imposta `DS4_LOCAL_PREFILL_PAIR` a `"0"` e `DS4_READERS`
+a `"8"` nel file e riavvia Strata. Senza la prima variabile il motore lascia la modalità disattivata.
+
+### Tempi di prefill sulle due RTX 4060 Ti
+
+Il 29 dicembre 2026 abbiamo eseguito gli stessi 13 prompt quattro volte in ordine A–B–B–A. A usava
+il motore installato con i [sorgenti precedenti](https://github.com/TomP321/Strata/tree/4d6946db0e4998838f839283220eeaf5b46dbe05/engine/src)
+e otto lettori per scheda. B usava il [nuovo motore](https://github.com/TomP321/Strata/commit/632ce12b8f19e18cddf9009b363407969adca0a8)
+con il lavoro condiviso e quattro lettori per scheda. Abbiamo usato il Threadripper 1920X, 128 GiB di
+RAM, due schede da 16 GiB su PCIe 3.0 ×8, Ubuntu 26.04.1, driver 580.196.11 e CUDA 13.0.88.
+
+A ogni avvio abbiamo caricato il modello, eseguito un prompt di riscaldamento e poi letto 29.179 token
+nuovi. Abbiamo mantenuto la cache degli esperti recenti e disattivato il riuso del prefisso. La tabella
+riporta i tempi medi di prefill dopo il riscaldamento. La velocità è il totale dei token nuovi diviso
+per il tempo di prefill complessivo.
+
+| Token nuovi | Secondi A | Secondi B | Token/s A | Token/s B |
+| ---: | ---: | ---: | ---: | ---: |
+| 128 | 3,91 | 4,20 | 32,7 | 30,5 |
+| 192 | 5,49 | 3,13 | 35,0 | 61,3 |
+| 384 | 7,62 | 4,59 | 50,4 | 83,6 |
+| 512 | 8,33 | 5,08 | 61,5 | 100,8 |
+| 681 | 9,64 | 5,94 | 70,6 | 114,7 |
+| 1.024 | 11,09 | 6,89 | 92,3 | 148,5 |
+| 2.048 | 14,40 | 9,44 | 142,3 | 217,1 |
+| 4.096 | 20,90 | 13,95 | 196,0 | 293,7 |
+| 8.192 | 31,94 | 22,32 | 256,5 | 367,1 |
+| 9.000 | 33,30 | 23,99 | 270,3 | 375,2 |
+
+Sui 13 prompt, comprese tre richieste OpenCode, il prefill è passato da **162,4 a 243,5 token/s**.
+Il caso da 128 token ha richiesto 0,29 s in più sul percorso a finestre. Sui prompt OpenCode da
+942, 1.018 e 962 token l'attesa media del primo token al motore è scesa da 11,01 a 6,77 s. Con
+DSpark, temperatura zero e 192 token generati per richiesta, il decode è passato da **21,81 a
+20,94 token/s**. Il tempo medio per la richiesta completa è sceso da 19,82 a 15,94 s. Con la cache
+degli esperti recenti attiva, le sequenze generate variano tra gli avvii di ciascun motore.
 
 ## Come scrivere direttamente gli indici di attenzione
 
@@ -163,10 +214,15 @@ Ogni percorso riscritto ha una verifica dedicata.
 | Batch IQ1_S | 6.236.160 valori FP32 bit per bit |
 | Proiezione finale | 9.308.160 output bit per bit su ciascuna GPU |
 | Inversione del layout della proiezione | Recuperati tutti i 542.976.000 byte |
+| [Lavoro condiviso tra le schede](../../engine/tests/dsv41/ds4_flow_test.cpp) | 3.048.296 suddivisioni e 16 prove di copia dalla RAM |
+| [Kernel di prefill](../../engine/tests/dsv41/ds4_prefill_test.cu) | Router, punteggi degli indici, attenzione, sei formati IQ e somme degli esperti su ciascuna GPU |
 
 Per la verifica di IQ1_S abbiamo usato pesi reali, un esperto per layer e gruppi da 1 a 6.
 
-Queste verifiche riguardano i singoli kernel.
+Abbiamo anche eseguito 18 richieste sul modello completo con la posizione degli esperti bloccata.
+Abbiamo ricompilato entrambi i motori con GCC 13.4.0 e CUDA 13.0.88. Tutte le 552 righe di 129.280
+logits FP32 coincidono bit per bit, come i 500 token generati. Le prove includono sia la generazione
+greedy sia quella speculativa.
 
 Nella [prova di interruzione con immagini](../../terminal/tools/check_resume.py) abbiamo chiuso lo
 stream dopo otto frammenti. Con la stessa immagine e una modifica in coda, il server ha riutilizzato
@@ -193,7 +249,7 @@ HTTP e la ripresa di un turno.
 
 Il ragionamento rientra nel limite di output. Il contesto rimasto dopo il prompt può ridurlo.
 La [configurazione](../../terminal/recipe/deepseek-1214.json) assegna 20 layer a ogni scheda.
-Il prefill usa otto lettori per scheda, una soglia di 192 token nuovi e blocchi di 8.192 token al
+Il prefill usa quattro lettori per scheda, una soglia di 192 token nuovi e blocchi di 8.192 token al
 massimo. DSpark e la parte visiva girano sulla prima scheda.
 
 [Come leggere i tempi](../lang/LEZIONI.it.md) · [Modello e file](../lang/ORCAROUTER.it.md) · [Strata](../lang/README.it.md)

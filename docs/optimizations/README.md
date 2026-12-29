@@ -100,7 +100,7 @@ unlikely positions. It can also shorten a run the verifier would have accepted.
 
 ## Reading a new prompt
 
-Prompts with at least 192 new tokens use staged prefill. Strata works in chunks of up to 8,192 tokens with eight
+Prompts with at least 192 new tokens use staged prefill. Strata works in chunks of up to 8,192 tokens with four
 readers per GPU.
 
 Strata uses the PCI bus to find the CPUs local to each card. The readers run there when possible. Otherwise they
@@ -108,6 +108,54 @@ follow the process affinity.
 
 Strata makes this choice on the part it needs to read. A short edit near the end of a long conversation can take the
 path for windows of 16 tokens even if the full history is very long.
+
+With `DS4_LOCAL_PREFILL_PAIR=1`, both RTX 4060 Ti cards can work on the same layer. Before the first
+chunk reaches layer 20, the second card helps the first. Once the first card has sent the last chunk,
+it can help the second. In between, the two cards work on different chunks as usual.
+
+The card that owns the layer sends whole batches of experts to the other card. Each uses its own
+PCIe link to read weights from RAM. The helper sends back FP32 rows through a spare hand-off buffer.
+The owner adds the rows in the original order. This keeps the same six picks per token and the same
+batch boundaries. A layer that needs a weight from disk for the helper's share stays on its own card.
+
+The setting also lets the prompt kernels reuse the FP16 copies of activations and projections, and
+score two index keys per thread on long contexts. The light experts still take their inputs from FP32.
+
+The [recipe](../../terminal/recipe/deepseek-1214.json) turns this on for the two cards. To return to
+the previous settings, set `DS4_LOCAL_PREFILL_PAIR` to `"0"` and `DS4_READERS` to `"8"` in the recipe
+and restart Strata. The engine leaves pairing off when the variable is absent.
+
+### Prefill on the two RTX 4060 Ti cards
+
+On 29 December 2026 we ran the same 13 prompts four times in A–B–B–A order. A was the installed
+engine with the [previous sources](https://github.com/TomP321/Strata/tree/4d6946db0e4998838f839283220eeaf5b46dbe05/engine/src)
+and eight readers per card. B used [the new engine](https://github.com/TomP321/Strata/commit/632ce12b8f19e18cddf9009b363407969adca0a8)
+with pairing and four readers per card. We used the Threadripper 1920X, 128 GiB of RAM, two 16 GiB
+cards on PCIe 3.0 ×8, Ubuntu 26.04.1, driver 580.196.11 and CUDA 13.0.88.
+
+Each run loaded the model, warmed it up and read 29,179 new tokens. We kept the recent expert cache
+and turned off prefix reuse. The table shows mean prefill times after warm-up. Rates divide total
+new tokens by total prefill time.
+
+| New tokens | A seconds | B seconds | A tokens/s | B tokens/s |
+| ---: | ---: | ---: | ---: | ---: |
+| 128 | 3.91 | 4.20 | 32.7 | 30.5 |
+| 192 | 5.49 | 3.13 | 35.0 | 61.3 |
+| 384 | 7.62 | 4.59 | 50.4 | 83.6 |
+| 512 | 8.33 | 5.08 | 61.5 | 100.8 |
+| 681 | 9.64 | 5.94 | 70.6 | 114.7 |
+| 1,024 | 11.09 | 6.89 | 92.3 | 148.5 |
+| 2,048 | 14.40 | 9.44 | 142.3 | 217.1 |
+| 4,096 | 20.90 | 13.95 | 196.0 | 293.7 |
+| 8,192 | 31.94 | 22.32 | 256.5 | 367.1 |
+| 9,000 | 33.30 | 23.99 | 270.3 | 375.2 |
+
+Across all 13 prompts, including three OpenCode requests, prefill went from **162.4 to 243.5 tokens/s**.
+The 128-token case took 0.29 s longer on the window path. On the OpenCode requests (942, 1,018 and
+962 tokens), mean time to the first token at the engine fell from 11.01 to 6.77 s. With DSpark,
+temperature zero and 192 tokens generated per request, decode went from **21.81 to 20.94 tokens/s**.
+The mean time for a complete request fell from 19.82 to 15.94 s. Generated sequences varied between
+runs of each engine with the recent expert cache on.
 
 ## Writing attention indices directly
 
@@ -150,10 +198,14 @@ Each rewritten path has its own check.
 | IQ1_S batches | 6,236,160 FP32 values bit for bit |
 | Output head | 9,308,160 outputs bit for bit on each GPU |
 | Reversed head layout | All 542,976,000 bytes recovered |
+| [Sharing batches between cards](../../engine/tests/dsv41/ds4_flow_test.cpp) | 3,048,296 splits and 16 RAM copy tests |
+| [Prefill kernels](../../engine/tests/dsv41/ds4_prefill_test.cu) | Router, index scores, attention, six IQ formats and expert sums on each GPU |
 
 The IQ1_S check used real weights, one expert per layer and groups of 1 through 6.
 
-These checks cover the individual kernels.
+We also ran 18 requests on the full model with expert placement fixed. We rebuilt both engines with
+GCC 13.4.0 and CUDA 13.0.88. All 552 rows of 129,280 FP32 logits matched bit for bit, as did the
+500 generated tokens. These requests included greedy and speculative decoding.
 
 The [image and interruption check](../../terminal/tools/check_resume.py) closed the stream after eight
 chunks. With the same picture and an edit at the end, the server reused 1,510 of 1,526 prompt tokens.
@@ -179,7 +231,7 @@ cover the CPU and CUDA kernels, the downloader, the HTTP server and resuming a t
 Reasoning counts toward the output limit. The remaining context can lower that limit further. The
 [run config](../../terminal/recipe/deepseek-1214.json) has the settings we used.
 
-The two cards take 20 layers each. Strata uses eight readers per card for prefill, a threshold of
+The two cards take 20 layers each. Strata uses four readers per card for prefill, a threshold of
 192 new tokens and a maximum chunk of 8,192. DSpark and the vision tower run on the first card.
 
 [How to read the timings](../LESSONS.md) · [Model and files](../ORCAROUTER.md) · [Strata](../../README.md)

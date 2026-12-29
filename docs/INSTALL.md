@@ -170,12 +170,14 @@ lib=$("$py" -B terminal/tools/strata_runtime.py)
 (cd "$lib/terminal" && "$py" -B -m unittest serve.test_dsv41_1214 serve.test_context_overflow)
 ```
 
-The host tests need no weights. To compare the packed Q6_K output head with the ordinary matvec, build
-the optional CUDA test. It uses synthetic rows and runs on each visible card. Run it with the server stopped.
+The host tests need no weights. They also check the prefill ring across different batch boundaries and
+the copies from RAM. The optional CUDA tests compare the packed Q6_K output head with the ordinary
+matvec and check that the prefill kernels give the same bits on synthetic inputs. They run on each
+visible card. Stop the server before running them.
 
 ```sh
 cmake -S engine -B engine/build -DSTRATA_BUILD_TESTS=ON -DSTRATA_BUILD_CUDA_TESTS=ON
-cmake --build engine/build --target ds4_marks_test ds4_q10_test ds4_iq1_s_test ds4_q6_head_test
+cmake --build engine/build --target ds4_marks_test ds4_flow_test ds4_q10_test ds4_iq1_s_test ds4_q6_head_test ds4_prefill_test
 ctest --test-dir engine/build --output-on-failure
 ```
 
