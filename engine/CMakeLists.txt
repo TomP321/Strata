@@ -24,7 +24,7 @@ add_compile_definitions(STRATA_VERSION="${PROJECT_VERSION}")
 add_compile_options("$<$<COMPILE_LANGUAGE:CUDA>:--expt-relaxed-constexpr>")
 
 option(STRATA_BUILD_TESTS "Build the host tests for strata-dsv41" ON)
-option(STRATA_BUILD_CUDA_TESTS "Build the CUDA output head test for strata-dsv41" OFF)
+option(STRATA_BUILD_CUDA_TESTS "Build the CUDA output head and prefill tests for strata-dsv41" OFF)
 if(STRATA_BUILD_TESTS OR STRATA_BUILD_CUDA_TESTS)
   enable_testing()
 endif()

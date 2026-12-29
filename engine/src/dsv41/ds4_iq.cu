@@ -875,7 +875,7 @@ __global__ void __launch_bounds__(kThreads) set_kernel(const SetArgs a) {
 #if !defined(STRATA_USE_HIP)
 // the same on the tensor cores (sm_70+): 8 warps each 16 rows x 32 outputs, the tiles F16 in shared memory
 constexpr int kLdT = 40;
-template <int T, bool GATE_UP>
+template <int T, bool GATE_UP, bool PACK = false>
 __global__ void __launch_bounds__(kThreads) set_tc_kernel(const SetArgs a) {
 #if !defined(__CUDA_ARCH__) || __CUDA_ARCH__ >= 700
     namespace wm = nvcuda::wmma;
@@ -883,7 +883,7 @@ __global__ void __launch_bounds__(kThreads) set_tc_kernel(const SetArgs a) {
         __half x[BM][kLdT], wg[BN][kLdT], wu[GATE_UP ? BN : 1][kLdT];
     };
     struct Out {
-        float g[BM][BN + 4], u[GATE_UP ? BM : 1][BN + 4];
+        float g[BM][BN + 4], u[GATE_UP && !PACK ? BM : 1][BN + 4];
     };
     __shared__ __align__(32) unsigned char smem[sizeof(Tiles) > sizeof(Out) ? sizeof(Tiles) : sizeof(Out)];
     __shared__ uint32_t tab[Ty<T>::TAB > 0 ? Ty<T>::TAB : 1];
@@ -916,18 +916,35 @@ __global__ void __launch_bounds__(kThreads) set_tc_kernel(const SetArgs a) {
             float w8[8];
             deq8<T>(blob + a.tr[GATE_UP ? m : 2] + (size_t) (c0 + tr) * rb, kb, tq, tab, w8);
             __half* dst = m == 0 ? &Tl.wg[tr][tq * 8] : &Tl.wu[tr][tq * 8];
+            if (PACK) {
+                uint4 v;
+                __half2* p = (__half2*) &v;
 #pragma unroll
-            for (int j = 0; j < 8; ++j) dst[j] = __float2half_rn(w8[j]);
+                for (int j = 0; j < 4; ++j) p[j] = __floats2half2_rn(w8[2 * j], w8[2 * j + 1]);
+                *(uint4*) dst = v;
+            } else {
+#pragma unroll
+                for (int j = 0; j < 8; ++j) dst[j] = __float2half_rn(w8[j]);
+            }
         }
         const int sr = src[tr];
-#pragma unroll
-        for (int j = 0; j < 8; ++j) {
-            __half v = __float2half_rn(0.0f);
+        if (PACK) {   // eight F16 values a thread, also aligned in shared memory (kLdT is a multiple of eight)
+            uint4 v{};
             if (sr >= 0) {
-                const size_t at = (size_t) sr * a.ldx + (size_t) kb * 32 + tq * 8 + j;
-                v = GATE_UP ? __float2half_rn(a.xf[at]) : __ushort_as_half(a.xh[at]);
+                const uint16_t* x = GATE_UP ? a.xf16 : a.xh;
+                v = *(const uint4*) (x + (size_t) sr * a.ldx + kb * 32 + tq * 8);
             }
-            Tl.x[tr][tq * 8 + j] = v;
+            *(uint4*) &Tl.x[tr][tq * 8] = v;
+        } else {
+#pragma unroll
+            for (int j = 0; j < 8; ++j) {
+                __half v = __float2half_rn(0.0f);
+                if (sr >= 0) {
+                    const size_t at = (size_t) sr * a.ldx + (size_t) kb * 32 + tq * 8 + j;
+                    v = GATE_UP ? __float2half_rn(a.xf[at]) : __ushort_as_half(a.xh[at]);
+                }
+                Tl.x[tr][tq * 8 + j] = v;
+            }
         }
         __syncthreads();
 #pragma unroll
@@ -948,16 +965,24 @@ __global__ void __launch_bounds__(kThreads) set_tc_kernel(const SetArgs a) {
         __syncthreads();
     }
     for (int j = 0; j < 2; ++j) {
+        // The two accumulators have the same layout. Apply SwiGLU in their registers so only
+        // one FP32 tile goes through shared memory (three IQ1_S blocks fit on an Ada SM).
+        if (PACK && GATE_UP)
+#pragma unroll
+            for (int i = 0; i < fg[j].num_elements; ++i)
+                fg[j].x[i] = swiglu(fg[j].x[i], fu[j].x[i], a.limit);
         wm::store_matrix_sync(&O.g[wm_ * 16][(wn + j) * 16], fg[j], BN + 4, wm::mem_row_major);
-        if (GATE_UP) wm::store_matrix_sync(&O.u[wm_ * 16][(wn + j) * 16], fu[j], BN + 4, wm::mem_row_major);
+        if (GATE_UP && !PACK) wm::store_matrix_sync(&O.u[wm_ * 16][(wn + j) * 16], fu[j], BN + 4, wm::mem_row_major);
     }
     __syncthreads();
     for (int i = tid; i < BM * BN; i += kThreads) {
         const int r = i / BN, c = i % BN;
         if (r >= nr) continue;
         const size_t lr = (size_t) (r0 + r);
-        if (GATE_UP) a.h[lr * a.ldo + c0 + c] = __half_as_ushort(__float2half_rn(swiglu(O.g[r][c], O.u[r][c], a.limit)));
-        else a.y[lr * a.ldo + c0 + c] = O.g[r][c];
+        if (GATE_UP) {
+            const float v = PACK ? O.g[r][c] : swiglu(O.g[r][c], O.u[r][c], a.limit);
+            a.h[lr * a.ldo + c0 + c] = __half_as_ushort(__float2half_rn(v));
+        } else a.y[lr * a.ldo + c0 + c] = O.g[r][c];
     }
 #else
     (void) a;
@@ -1472,7 +1497,10 @@ void launch_set(const SetArgs& a, dim3 grid, cudaStream_t s) {
 #endif
 #if !defined(STRATA_USE_HIP)
     if (tc_ok()) {
-        strata_ds4_launch(set_tc_kernel<T, GU>, grid, kThreads, 0, s, a);
+        if (a.xf16 && a.ldx % 8 == 0 && ((uintptr_t) (GU ? a.xf16 : a.xh) & 15u) == 0)
+            strata_ds4_launch(set_tc_kernel<T, GU, true>, grid, kThreads, 0, s, a);
+        else
+            strata_ds4_launch(set_tc_kernel<T, GU>, grid, kThreads, 0, s, a);
         return;
     }
 #endif

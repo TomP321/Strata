@@ -526,6 +526,41 @@ __global__ void __launch_bounds__(kThreads) gemv_f32_kernel(const float* __restr
     if (lane == 0) y[(size_t) t * ldy + row] = acc;
 }
 
+// The same dot product as gemv_f32_kernel, a warp for R rows and B tokens. Each
+// weight serves B tokens and each activation serves R rows, in the same lane order.
+template <int R, int B>
+__global__ void __launch_bounds__(kThreads) router_batch_kernel(const float* __restrict__ W,
+        const float* __restrict__ x, int n, int k, int T, float* __restrict__ y, int ldy) {
+    const int row = ((int) blockIdx.x * (kThreads / 32) + (threadIdx.x >> 5)) * R;
+    const int lane = threadIdx.x & 31, t = (int) blockIdx.y * B;
+    if (row >= n) return;
+    float acc[B][R] = {};
+    for (int c = lane; c < k / 4; c += 32) {
+        float4 w[R];
+#pragma unroll
+        for (int r = 0; r < R; ++r) w[r] = ((const float4*) (W + (size_t) (row + r) * k))[c];
+#pragma unroll
+        for (int i = 0; i < B; ++i) {
+            const float4 b = ((const float4*) (x + (size_t) min(t + i, T - 1) * k))[c];
+#pragma unroll
+            for (int r = 0; r < R; ++r) {
+                float a = fmaf(w[r].x, b.x, acc[i][r]);
+                a = fmaf(w[r].y, b.y, a);
+                a = fmaf(w[r].z, b.z, a);
+                acc[i][r] = fmaf(w[r].w, b.w, a);
+            }
+        }
+    }
+#pragma unroll
+    for (int i = 0; i < B; ++i)
+        if (t + i < T)
+#pragma unroll
+            for (int r = 0; r < R; ++r) {
+                const float v = warp_sum(acc[i][r]);
+                if (!lane) y[(size_t) (t + i) * ldy + row + r] = v;
+            }
+}
+
 // ---------------------------------------------------------------- the router
 // A pick that never came out: every score left is NaN (the gate's input went non-finite), so nothing beat -FLT_MAX and the
 // index is still the 0x7fffffff it started as - and the next line read sc[0x7fffffff] (shared memory), then vram[0x7fffffff] /
@@ -730,6 +765,59 @@ __global__ void __launch_bounds__(kThreads) index_score_kernel(const float* __re
         s += fmaxf(acc[h], 0.0f) * qs[heads * HD + h];
     }
     o[i] = s;
+}
+
+// A 1214 prompt: score two positions per thread against the same query. Each position keeps
+// the indexer's column order for the dots and its head order for the weighted sum.
+__global__ void __launch_bounds__(kThreads) index_pair_kernel(const float* __restrict__ q, const float* __restrict__ w,
+                                                              const uint8_t* __restrict__ kc, int n, const int* cand,
+                                                              int cand_stride, int blk, Rows lim, float* out, long long stride) {
+    constexpr int H = 32, D = 128;
+    __shared__ float qs[H * D + H];
+    const int t = blockIdx.y, i0 = blockIdx.x * (2 * kThreads) + threadIdx.x;
+    for (int i = threadIdx.x; i < H * D; i += kThreads) qs[i] = q[(size_t) t * H * D + i];
+    if (threadIdx.x < H) qs[H * D + threadIdx.x] = w[(size_t) t * 64 + threadIdx.x];
+    __syncthreads();
+    int ln, lk;
+    rows_at(lim, t, ln, lk);
+    const uint8_t* key[2];
+    bool valid[2];
+#pragma unroll
+    for (int j = 0; j < 2; ++j) {
+        const int i = i0 + j * kThreads;
+        int p = i;
+        if (cand) p = i < n && i < lk * blk ? cand[(size_t) t * cand_stride + i / blk] * blk + i % blk : ln;
+        valid[j] = i < n && p < ln;
+        key[j] = kc + (size_t) (valid[j] ? p : 0) * kv_row_bytes(kKvFp4p, D);
+    }
+    float acc[H][2] = {};
+#pragma unroll 1
+    for (int c = 0; c < D; c += 8) {
+        float kv[2][8];
+#pragma unroll
+        for (int j = 0; j < 2; ++j) {
+            const uint32_t cw = *(const uint32_t*) (key[j] + c / 2);
+            const float ks = ue8m0_val(key[j][D / 2 + c / 32]);
+#pragma unroll
+            for (int x = 0; x < 8; ++x) kv[j][x] = e2m1_val14(cw >> (4 * x)) * 16384.0f * ks;
+        }
+#pragma unroll
+        for (int x = 0; x < 8; ++x)
+#pragma unroll
+            for (int h = 0; h < H; ++h) {
+                const float v = qs[h * D + c + x];
+                acc[h][0] += v * kv[0][x];
+                acc[h][1] += v * kv[1][x];
+            }
+    }
+#pragma unroll
+    for (int j = 0; j < 2; ++j) {
+        const int i = i0 + j * kThreads;
+        float s = 0.0f;
+#pragma unroll
+        for (int h = 0; h < H; ++h) s += fmaxf(acc[h][j], 0.0f) * qs[H * D + h];
+        if (i < n) out[(long long) t * stride + i] = valid[j] ? s : -INFINITY;
+    }
 }
 
 __device__ __forceinline__ uint32_t ord_key(float f) {
@@ -1004,7 +1092,7 @@ constexpr int kStage = 16;   // rows a pass stages (a thread: 32 values of one)
 
 // values part * 32 .. + 32 of a packed compressed row (kKvFp4, 512 values) as BF16 into dst[0 .. 4) (exact: the
 // values are E2M1 times an E4M3 scale)
-__device__ __forceinline__ void unpack32(const uint8_t* rr, int part, uint4* dst) {
+__device__ __forceinline__ void unpack32(const uint8_t* rr, int part, uint4* dst, int sw = 0) {
     const uint4 cw = *(const uint4*) (rr + part * 16);   // 32 codes, two scale groups
     const float k0 = e4m3_value(rr[256 + part * 2]) * 16384.0f, k1 = e4m3_value(rr[256 + part * 2 + 1]) * 16384.0f;
     const uint32_t wv[4] = {cw.x, cw.y, cw.z, cw.w};
@@ -1016,10 +1104,10 @@ __device__ __forceinline__ void unpack32(const uint8_t* rr, int part, uint4* dst
         const float lo = e2m1_val14(b) * ks, hi = e2m1_val14(b >> 4) * ks;   // (exact: their BF16 bits)
         o[i] = (__float_as_uint(lo) >> 16) | (__float_as_uint(hi) & 0xffff0000u);
     }
-    dst[0] = make_uint4(o[0], o[1], o[2], o[3]);
-    dst[1] = make_uint4(o[4], o[5], o[6], o[7]);
-    dst[2] = make_uint4(o[8], o[9], o[10], o[11]);
-    dst[3] = make_uint4(o[12], o[13], o[14], o[15]);
+    dst[0 ^ sw] = make_uint4(o[0], o[1], o[2], o[3]);
+    dst[1 ^ sw] = make_uint4(o[4], o[5], o[6], o[7]);
+    dst[2 ^ sw] = make_uint4(o[8], o[9], o[10], o[11]);
+    dst[3 ^ sw] = make_uint4(o[12], o[13], o[14], o[15]);
 }
 
 // a few queries' attention (a decode step, a short window): the rows each query selects decoded once to BF16 rows -
@@ -1041,7 +1129,7 @@ __global__ void __launch_bounds__(kThreads) unpack_sel_kernel(const uint8_t* __r
     unpack32(ckv + (size_t) sel[(size_t) t * sel_stride + i] * kv_row_bytes(kKvFp4, 512), part, (uint4*) (out + r * 512 + part * 32));
 }
 
-template <int G>
+template <int G, bool SW = false>
 __global__ void __launch_bounds__(kThreads) sparse_attn_packed_kernel(const float* __restrict__ q,
                                                                       const uint16_t* __restrict__ win,
                                                                       const uint8_t* __restrict__ ckv,
@@ -1080,6 +1168,12 @@ __global__ void __launch_bounds__(kThreads) sparse_attn_packed_kernel(const floa
     for (int g = 0; g < G; ++g) o0[g] = o1[g] = 0.0f;
     const int c = threadIdx.x * 2;
     const int sr = threadIdx.x >> 4, part = threadIdx.x & 15;   // the staging: a thread's row and 32 values
+    // On the 4060 Ti, spread the eight 16-byte accesses of a shared-memory transaction
+    // over all 32 banks. Within each set of 32 values, XOR the uint4 index with bits
+    // 6 and 7 of the column, on the store and both reads. The dot order stays the same.
+    const int sw = SW ? (part >> 1) & 3 : 0;
+    const int dot = (lane * 2) ^ (SW ? (lane >> 2) & 3 : 0);
+    const int col = c ^ (SW ? ((c >> 6) & 3) * 8 : 0);
     // rows [s0, s0 + n) of the tile at t0 into tile[] as BF16
     auto stage = [&](int t0, int s0, int n) {
         if (sr >= n) return;
@@ -1087,13 +1181,13 @@ __global__ void __launch_bounds__(kThreads) sparse_attn_packed_kernel(const floa
         uint4* dst = (uint4*) (tile + sr * d + part * 32);
         if (t0 + j < n_win) {   // a window row: BF16 already
             const uint4* src = (const uint4*) (rows[j] + part * 64);
-            dst[0] = src[0];
-            dst[1] = src[1];
-            dst[2] = src[2];
-            dst[3] = src[3];
+            dst[0 ^ sw] = src[0];
+            dst[1 ^ sw] = src[1];
+            dst[2 ^ sw] = src[2];
+            dst[3 ^ sw] = src[3];
             return;
         }
-        unpack32(rows[j], part, dst);
+        unpack32(rows[j], part, dst, sw);
     };
     const int total = n_win + n_sel;
     for (int t0 = 0; t0 < total; t0 += kAttTile) {
@@ -1108,12 +1202,12 @@ __global__ void __launch_bounds__(kThreads) sparse_attn_packed_kernel(const floa
             stage(t0, s0, n);
             __syncthreads();
 #if !defined(STRATA_USE_HIP)   // (HIP leaves a loop with shuffles and a remainder rolled anyway)
-#pragma unroll 2
+            constexpr int kDotUnroll = SW ? 4 : 2;
+#pragma unroll kDotUnroll
 #endif
-            for (int r = wr; r < n; r += W) {   // (two rows' chains at once)
-                const uint16_t* vr = tile + r * d + lane * 16;
-                const uint4 a = *(const uint4*) vr;
-                const uint4 b = *(const uint4*) (vr + 8);
+            for (int r = wr; r < n; r += W) {
+                const uint4* vr = (const uint4*) (tile + r * d);
+                const uint4 a = vr[dot], b = vr[dot ^ 1];
                 const uint16_t* pa = (const uint16_t*) &a;
                 const uint16_t* pb = (const uint16_t*) &b;
                 float s = 0.0f;
@@ -1158,8 +1252,10 @@ __global__ void __launch_bounds__(kThreads) sparse_attn_packed_kernel(const floa
             const int n = min(kStage, nt - s0);
             stage(t0, s0, n);
             __syncthreads();
+            constexpr int kSumUnroll = SW ? 4 : 1;
+#pragma unroll kSumUnroll
             for (int r = 0; r < n; ++r) {
-                const uint32_t pr = *(const uint32_t*) (tile + r * d + c);
+                const uint32_t pr = *(const uint32_t*) (tile + r * d + col);
                 const float v0 = bf16f((uint16_t) (pr & 0xffffu)), v1 = bf16f((uint16_t) (pr >> 16));
 #pragma unroll
                 for (int g = 0; g < G; ++g) {
@@ -2080,15 +2176,23 @@ __global__ void bounds_scan_kernel(int* bounds, int n_vs) {   // one thread: bou
     for (int s = 0; s < n_vs; ++s) bounds[s + 1] += bounds[s];
 }
 
+template <bool ROWS>
 __global__ void moe_combine_kernel(float* acc, const float* __restrict__ y, const int* __restrict__ pos,
-                                   const float* __restrict__ w, int k, int r0, int r1, int dim) {
-    const int e = blockIdx.x * blockDim.x + threadIdx.x, t = blockIdx.y;
+                                   const float* __restrict__ w, int k, int r0, int r1, int dim,
+                                   const int* __restrict__ row_tok) {
+    const int e = blockIdx.x * blockDim.x + threadIdx.x, row = r0 + (int) blockIdx.y;
     if (e >= dim) return;
-    float a = acc[(size_t) t * dim + e];
+    const int t = ROWS ? row_tok[row] : (int) blockIdx.y;
+    float a = ROWS ? 0.0f : acc[(size_t) t * dim + e];
     bool any = false;
     for (int i = 0; i < k; ++i) {
         const int r = pos[(size_t) t * kPicks + i];
         if (r < r0 || r >= r1) continue;
+        if (ROWS && !any) {
+            // A token may have several rows here. Only its first pick in this batch touches acc.
+            if (r != row) return;
+            a = acc[(size_t) t * dim + e];
+        }
         a = __fmaf_rn(w[(size_t) t * kPicks + i], y[(size_t) (r - r0) * dim + e], a);
         any = true;
     }
@@ -2411,12 +2515,17 @@ void moe_sort(const int* idx, int T, int k, const int* vs, int n_vs, int* bounds
     strata_ds4_launch(moe_sort_kernel<true>, n_vs, kThreads, 0, s, idx, T, k, vs, bounds, row_tok, pos);
 }
 void moe_combine(float* acc, const float* y, const int* pos, const float* w, int T, int k, int r0, int r1, int dim,
-                 cudaStream_t s) {
+                 cudaStream_t s, const int* row_tok) {
     if (r1 > r0 && T > 0) {
 #if defined(STRATA_METAL)
         if (strata::dsv41::metal_host::moe_combine(acc, y, pos, w, T, k, r0, r1, dim)) return;
 #endif
-        strata_ds4_launch(moe_combine_kernel, dim3(cdiv(dim, kThreads), T), kThreads, 0, s, acc, y, pos, w, k, r0, r1, dim);
+        if (row_tok && r1 - r0 < T)
+            strata_ds4_launch(moe_combine_kernel<true>, dim3(cdiv(dim, kThreads), r1 - r0), kThreads, 0, s,
+                              acc, y, pos, w, k, r0, r1, dim, row_tok);
+        else
+            strata_ds4_launch(moe_combine_kernel<false>, dim3(cdiv(dim, kThreads), T), kThreads, 0, s,
+                              acc, y, pos, w, k, r0, r1, dim, nullptr);
     }
 }
 
@@ -2438,11 +2547,16 @@ void gemv_router_bf16(const uint16_t* W, const float* x, int n, int k, int T, fl
     if (T > 0) strata_ds4_launch(gemv_router_bf16_kernel, dim3(cdiv(n, kThreads / 32), T), kThreads, 0, s, W, x, n, k, y, ldy);
 }
 
-void gemv_f32(const float* W, const float* x, int n, int k, int T, float* y, int ldy, cudaStream_t s) {
+void gemv_f32(const float* W, const float* x, int n, int k, int T, float* y, int ldy, cudaStream_t s, bool batch) {
 #if defined(STRATA_METAL)
     if (T > 0 && ::strata::dsv41::metal_host::gemv_f32(W, x, n, k, T, y, ldy)) return;
 #endif
-    if (T > 0) strata_ds4_launch(gemv_f32_kernel, dim3(cdiv(n, kThreads / 32), T), kThreads, 0, s, W, x, n, k, y, ldy);
+    constexpr int R = 4, B = 16;
+    if (batch && T >= B && n % R == 0) {
+        const dim3 grid(cdiv(n, R * (kThreads / 32)), cdiv(T, B));
+        strata_ds4_launch(router_batch_kernel<R, B>, grid, kThreads, 0, s, W, x, n, k, T, y, ldy);
+    } else if (T > 0)
+        strata_ds4_launch(gemv_f32_kernel, dim3(cdiv(n, kThreads / 32), T), kThreads, 0, s, W, x, n, k, y, ldy);
 }
 
 void route(const float* logits, const float* bias, int n, int k, int T, float route_scale, int* idx, float* w,
@@ -2476,7 +2590,7 @@ void compress_win(const float* kv, const float* score, float* kv_state, float* s
 
 void index_score(const float* q, const float* w, const void* k, int heads, int hd, int T, int n, const int* cand,
                  int cand_stride, int blk, const Rows& lim, float* out, long long out_stride, cudaStream_t s,
-                 int kfmt) {
+                 int kfmt, bool pair) {
     if (hd != 128 || heads > 32 || (kfmt != kKvFp4p && kfmt != kKvBf16)) {
         std::fprintf(stderr, "ds4 index_score: %d heads of %d (keys %d) not covered\n", heads, hd, kfmt);
         return;
@@ -2490,7 +2604,10 @@ void index_score(const float* q, const float* w, const void* k, int heads, int h
 #endif
     const size_t smem = (size_t) (heads * hd + heads) * sizeof(float);
     const dim3 grid(cdiv(n, kThreads), T);
-    if (kfmt == kKvFp4p)
+    if (pair && kfmt == kKvFp4p && heads == 32 && n >= 4096)
+        strata_ds4_launch(index_pair_kernel, dim3(cdiv(n, 2 * kThreads), T), kThreads, 0, s, q, w, (const uint8_t*) k,
+                          n, cand, cand_stride, blk, lim, out, out_stride);
+    else if (kfmt == kKvFp4p)
         strata_ds4_launch(index_score_kernel<128, kKvFp4p>, grid, kThreads, smem, s, q, w, (const uint8_t*) k, heads, n, cand,
                                                                        cand_stride, blk, lim, out, out_stride);
     else
@@ -2545,7 +2662,7 @@ static int sm_count() {
 
 void sparse_attn(const float* q, const uint16_t* win, const void* ckv, const int* sel, int sel_stride,
                  const AttnRows& a, const float* sink, int heads, int d, int T, float scale, float* out, cudaStream_t s,
-                 int ckv_fmt, int heads_per_block, const AttnScratch* scr) {
+                 int ckv_fmt, int heads_per_block, const AttnScratch* scr, bool swizzle) {
     if (d != 512 || (ckv_fmt != kKvFp4 && ckv_fmt != kKvBf16)) {
         std::fprintf(stderr, "ds4 sparse_attn: head dim %d (rows %d) not covered\n", d, ckv_fmt);
         return;
@@ -2612,7 +2729,9 @@ void sparse_attn(const float* q, const uint16_t* win, const void* ckv, const int
     if (heads % G != 0) G = 1;
     const dim3 grid(heads / G, T);
     const uint8_t* c = (const uint8_t*) ckv;
-    if (G == 8) strata_ds4_launch(sparse_attn_packed_kernel<8>, grid, kThreads, 0, s, q, win, c, sel, sel_stride, a, sink, heads, scale, out);
+    if (G == 8 && swizzle)
+        strata_ds4_launch(sparse_attn_packed_kernel<8, true>, grid, kThreads, 0, s, q, win, c, sel, sel_stride, a, sink, heads, scale, out);
+    else if (G == 8) strata_ds4_launch(sparse_attn_packed_kernel<8>, grid, kThreads, 0, s, q, win, c, sel, sel_stride, a, sink, heads, scale, out);
     else if (G == 4) strata_ds4_launch(sparse_attn_packed_kernel<4>, grid, kThreads, 0, s, q, win, c, sel, sel_stride, a, sink, heads, scale, out);
     else if (G == 2) strata_ds4_launch(sparse_attn_packed_kernel<2>, grid, kThreads, 0, s, q, win, c, sel, sel_stride, a, sink, heads, scale, out);
     else strata_ds4_launch(sparse_attn_packed_kernel<1>, grid, kThreads, 0, s, q, win, c, sel, sel_stride, a, sink, heads, scale, out);

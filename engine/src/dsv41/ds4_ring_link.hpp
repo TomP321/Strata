@@ -32,4 +32,23 @@ inline int ring_slots(double link, size_t stride, double room, int parts) {
     return std::max(1, std::min(cap, want)) * parts;
 }
 
+// A batch never wraps, even when the previous layer left the ring part way through a slot group.
+inline size_t flow_batch_end(size_t i, size_t end, size_t ring) {
+    return std::min({end, i + std::max<size_t>(1, ring / 2), (i / ring + 1) * ring});
+}
+
+// Keep the early reads on the layer's GPU. Allow one batch's head start, then share the rest
+// at the nearest batch boundary. The other GPU needs at least a batch's worth of work.
+inline size_t flow_peer_begin(size_t begin, size_t end, size_t early, size_t ring) {
+    if (ring < 4 || end <= begin || early >= end - begin) return end;
+    const size_t goal = begin + (end - begin + std::min(early, ring / 2)) / 2;
+    size_t i = begin;
+    while (i < goal || i < begin + early) {
+        const size_t next = flow_batch_end(i, end, ring);
+        if (i > begin && i >= begin + early && next > goal && next - goal >= goal - i) break;
+        i = next;
+    }
+    return end - i >= ring / 2 ? i : end;
+}
+
 }  // namespace strata::ds4

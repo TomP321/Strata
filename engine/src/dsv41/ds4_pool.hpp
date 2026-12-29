@@ -21,6 +21,9 @@
 #if defined(_MSC_VER)
 #include <intrin.h>
 #endif
+#if defined(__x86_64__) || defined(_M_X64)
+#include <emmintrin.h>
+#endif
 
 namespace strata::ds4 {
 
@@ -152,7 +155,7 @@ public:
         std::atomic<bool>* cancel = nullptr;   // set before the job starts: it is dropped unread (bad is set, left counted down)
         std::chrono::steady_clock::time_point pushed{};   // (DS4_IO_STATS: when it was queued)
     };
-    explicit IoQueue(int n) {
+    explicit IoQueue(int n, bool stream = false) : stream_(stream) {
         for (int i = 0; i < n; ++i) th_.emplace_back([this] { loop(); });
     }
     ~IoQueue() {
@@ -190,6 +193,21 @@ public:
     uint64_t buffered_bytes() const { return buffered_.load(std::memory_order_relaxed); }
 
 private:
+    // A staged expert is read next by the GPU. Write full cache lines without first fetching
+    // the old contents, and drain the stores before telling the copy stream the part is ready.
+    void copy(uint8_t* dst, const uint8_t* src, size_t n) const {
+#if defined(__x86_64__) || defined(_M_X64)
+        if (stream_ && n >= 65536 && !(((uintptr_t) dst | n) & 63)) {
+            for (size_t i = 0; i < n; i += 64)
+                for (int j = 0; j < 64; j += 16)
+                    _mm_stream_si128((__m128i*) (dst + i + j), _mm_loadu_si128((const __m128i*) (src + i + j)));
+            _mm_sfence();
+            return;
+        }
+#endif
+        std::memcpy(dst, src, n);
+    }
+
     void loop() {
 #if defined(_WIN32)
         if (std::getenv("DS4_IO_PRIO") != nullptr) SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);   // (a read in flight is the lane's critical path)
@@ -218,7 +236,7 @@ private:
             const uint64_t lead = j.off % os::kDirectAlign;
             bool ok = false;
             if (j.mem != nullptr) {
-                std::memcpy(j.dst, j.mem, (size_t) j.len);
+                copy(j.dst, j.mem, (size_t) j.len);
                 ok = true;
             } else if (j.exact) {
                 // unbuffered through a bounce buffer (the disk reads aligned spans), then the bytes to where they belong
@@ -270,6 +288,7 @@ private:
         }
     }
     std::vector<std::thread> th_;
+    const bool stream_;
     std::mutex mu_, done_mu_;
     std::condition_variable cv_, done_cv_;
     std::deque<Job> q_, ql_;

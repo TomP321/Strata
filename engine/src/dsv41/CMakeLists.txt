@@ -38,6 +38,12 @@ if(STRATA_BUILD_TESTS)
   set_target_properties(ds4_marks_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
   add_test(NAME ds4_marks_test COMMAND ds4_marks_test)
 
+  add_executable(ds4_flow_test "${_dsv41_tests_dir}/ds4_flow_test.cpp")
+  target_include_directories(ds4_flow_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${_dsv41_engine_root}/include")
+  target_link_libraries(ds4_flow_test PRIVATE Threads::Threads)
+  set_target_properties(ds4_flow_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+  add_test(NAME ds4_flow_test COMMAND ds4_flow_test)
+
   add_executable(ds4_q10_test "${_dsv41_tests_dir}/ds4_q10_test.cpp")
   target_link_libraries(ds4_q10_test PRIVATE strata_dsv41_host)
   set_target_properties(ds4_q10_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
@@ -51,24 +57,32 @@ if(STRATA_BUILD_TESTS)
 endif()
 
 # CUDA kernels and server.
-if(STRATA_BUILD_CUDA_TESTS)
-  add_executable(ds4_q6_head_test "${_dsv41_tests_dir}/ds4_q6_head_test.cu" ds4_iq.cu)
-  target_include_directories(ds4_q6_head_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${_dsv41_engine_root}/include)
-  target_link_libraries(ds4_q6_head_test PRIVATE CUDA::cudart)
-  set_target_properties(ds4_q6_head_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-  add_test(NAME ds4_q6_head_test COMMAND ds4_q6_head_test)
-  set_tests_properties(ds4_q6_head_test PROPERTIES SKIP_RETURN_CODE 77)
-endif()
-
 add_library(strata_dsv41_kernels STATIC
+  ds4_kernels.cu ds4_iq.cu
   vendor/exl3.cu vendor/sampler.cu vendor/moe_win.cu
   vendor/exl3_cpu.cpp vendor/exl3_legacy.cu)
 target_include_directories(strata_dsv41_kernels PRIVATE ${_dsv41_engine_root}/include ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(strata_dsv41_kernels PRIVATE CUDA::cudart)
 
+if(STRATA_BUILD_CUDA_TESTS)
+  add_executable(ds4_q6_head_test "${_dsv41_tests_dir}/ds4_q6_head_test.cu")
+  target_include_directories(ds4_q6_head_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${_dsv41_engine_root}/include)
+  target_link_libraries(ds4_q6_head_test PRIVATE strata_dsv41_kernels CUDA::cudart)
+  set_target_properties(ds4_q6_head_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+  add_test(NAME ds4_q6_head_test COMMAND ds4_q6_head_test)
+  set_tests_properties(ds4_q6_head_test PROPERTIES SKIP_RETURN_CODE 77)
+
+  add_executable(ds4_prefill_test "${_dsv41_tests_dir}/ds4_prefill_test.cu")
+  target_include_directories(ds4_prefill_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${_dsv41_engine_root}/include)
+  target_link_libraries(ds4_prefill_test PRIVATE strata_dsv41_kernels CUDA::cudart)
+  set_target_properties(ds4_prefill_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+  add_test(NAME ds4_prefill_test COMMAND ds4_prefill_test)
+  set_tests_properties(ds4_prefill_test PROPERTIES SKIP_RETURN_CODE 77)
+endif()
+
 add_executable(strata-dsv41
-  ds4_main.cpp ds4_model.cu ds4_kernels.cu ds4_vision.cu
-  ds4_gguf.cu ds4_gguf_cpu.cpp ds4_iq.cu ds4_packinfo.cpp
+  ds4_main.cpp ds4_model.cu ds4_vision.cu
+  ds4_gguf.cu ds4_gguf_cpu.cpp ds4_packinfo.cpp
   ${_dsv41_engine_root}/src/platform/io_priority.cpp)
 set_source_files_properties(ds4_main.cpp PROPERTIES COMPILE_DEFINITIONS "DS4_BUILD_ID=\"1214-dual-cuda\"")
 target_include_directories(strata-dsv41 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${_dsv41_engine_root}/include)
