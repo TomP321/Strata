@@ -4317,7 +4317,8 @@ struct Model::Impl {
                     if (!stage(*chunks[di], true)) return false;
                 }
 #endif
-        if (!load_experts(err)) return false;
+        std::vector<std::pair<int, int>> hot;
+        if (!load_experts(hot, err)) return false;
         if (pk.gguf) make_pools();
         if (chunk > 0) {
             // the CPU lane's parts pinned (the chunks stream them to the GPUs by DMA), each layer's virtual slots
@@ -4470,13 +4471,9 @@ struct Model::Impl {
                 workers.push_back(std::make_unique<Worker>());
                 workers.back()->start();
             }
-        tune_lane();   // (before calibrate_paths: its CPU-lane speed is the chosen pools')
-        calibrate_paths();
-        lane_setup();
-        one_gpu_plan();   // (#496: the one-GPU path kept only where something streams)
-        init_store();      // (last: the store's arena is registered with the driver - page-locked memory the other pinned allocations must come before)
-        preload_store();
-        // Cache the small scale table to avoid a second seek per Engram row.
+        // Pinning, staging and swap buffers are now accounted for. Give both
+        // Engram scale tables priority over the optional AVX2 copies: a
+        // missing scale table costs a second seek for every uncached row.
         if (cache_scales()) {
             eg_scales.resize(eg_fmt.size());
             for (size_t li = 0; li < eg_fmt.size(); ++li) {
@@ -4498,6 +4495,13 @@ struct Model::Impl {
                 if (o.verbose) std::fprintf(stderr, "ds4: %s in RAM (%.1f MiB)\n", key.c_str(), t->bytes / 1048576.0);
             }
         }
+        pack_iq_copies(hot);
+        tune_lane();   // (before calibrate_paths: its CPU-lane speed is the chosen pools')
+        calibrate_paths();
+        lane_setup();
+        one_gpu_plan();   // (#496: the one-GPU path kept only where something streams)
+        init_store();      // (last: the store's arena is registered with the driver - page-locked memory the other pinned allocations must come before)
+        preload_store();
         // On by default for a Windows HIP build on an APU (Strix Halo: measured +7.5% decode, no change in the prompt); DS4_NO_VIEW=1 forces it
         // on anywhere, DS4_NO_VIEW=0 turns it off
         bool no_view = std::getenv("DS4_NO_VIEW") != nullptr && std::atoi(std::getenv("DS4_NO_VIEW")) != 0;
@@ -7231,7 +7235,7 @@ struct Model::Impl {
 
     // a GGUF's VRAM experts, in file order, by a few threads through pinned staging blobs (the CPU lane's stay in the
     // file: the mapping reads them on first use)
-    bool load_experts_mx(std::string& err) {
+    bool load_experts_mx(std::vector<std::pair<int, int>>& hot, std::string& err) {
         struct Job {
             int layer, e;
         };
@@ -7330,7 +7334,6 @@ struct Model::Impl {
         }
         std::stable_sort(warm.begin(), warm.end(), [](const Warm& a, const Warm& b) { return a.share > b.share; });
         if (!ram_tier && !warm.empty()) {   // copied into RAM (copy_experts decides), the rest read ahead into what is left
-            std::vector<std::pair<int, int>> hot;
             for (const Warm& w : warm) hot.push_back({w.layer, w.e});
             if (!copy_experts(hot, err)) return false;
             if (copy_mode) {
@@ -7487,18 +7490,6 @@ struct Model::Impl {
         return stages.first || (stages.last && env_tri("DS4_STAGE_DECODE_EG") == 1);
     }
 
-    uint64_t scale_bytes() {
-        uint64_t size = 0;
-        if (cache_scales()) {
-            for (size_t li = 0; li < eg_fmt.size(); ++li) {
-                if (eg_fmt[li] != 3) continue;
-                const Tensor* t = pk.get("layers." + std::to_string(g.eg_layers[li]) + ".engram.embed.scale");
-                if (t) size += t->bytes;
-            }
-        }
-        return size;
-    }
-
     // Keep the original buffers for device transfers and cache fills.
     // CPU copies follow the same NUMA partitions and stay with the
     // expert, so promoting it cannot invalidate another expert's data.
@@ -7508,7 +7499,7 @@ struct Model::Impl {
             g.dim != 5120 || g.ff != 2304) return;
         const double start = now_ms();
         const uint64_t avail = ram_avail();
-        const uint64_t room = stage_memory.available(avail, scale_bytes());
+        const uint64_t room = stage_memory.available(avail);
         if (!room) return;
         const bool medium = gg::iq1_m_pack_available();
         const uint64_t budget = std::min<uint64_t>((uint64_t) mb << 20, room) / NH;
@@ -7644,7 +7635,6 @@ struct Model::Impl {
             for (const auto& h : hot) L[h.first].ram[h.second] = h.second;
             ram_pinned = copy_mode = true;
             ram_held = (int) hot.size();
-            pack_iq_copies(hot);
             return true;
         }
         cp_lay.assign(L.size(), {0, 0, 0, 0});
@@ -7768,7 +7758,6 @@ struct Model::Impl {
         for (const Job& j : jobs) L[(size_t) j.layer].ram[(size_t) j.e] = j.slot;
         copy_mode = true;
         ram_held = (int) jobs.size();
-        pack_iq_copies(hot);
         double cb = 0;
         for (const Job& j : jobs) cb += (double) L[(size_t) j.layer].blob;
         std::fprintf(stderr, "ds4: %zu of the CPU lane's %zu experts copied into RAM (%.1f GB, %d NUMA part%s) in %.1f s%s\n",
@@ -8074,8 +8063,8 @@ struct Model::Impl {
         return ram_part[(size_t) sl][0] + cp_lay[(size_t) l.il][(size_t) r] + zc_delta[(size_t) sl];
     }
 
-    bool load_experts(std::string& err) {
-        if (!L.empty() && L[0].lay.fmt == gg::kFmtMXFP4) return load_experts_mx(err);
+    bool load_experts(std::vector<std::pair<int, int>>& hot, std::string& err) {
+        if (!L.empty() && L[0].lay.fmt == gg::kFmtMXFP4) return load_experts_mx(hot, err);
         // every expert's region, in file order, by a few threads; VRAM ones through a pinned staging blob.  In place
         // (file_experts) the CPU lane's experts are not copied: the most-routed of them (the profile's share of their
         // layer) are read once, up to warm_bytes, so the page cache starts with them, and the VRAM ones' pages are
@@ -18068,11 +18057,20 @@ struct Model::Impl {
             if (stages.owns(l.il)) nh += l.n_exp - l.n_vram;
         nh += peer_cpu;
         char b[512];
+        // The single-host terminal counts the draft slots from its CUDA
+        // summary. Neither host's local summary covers both stages.
+        const int slots = g.nl * g.n_exp + (stages.last ? g.n_mtp * g.d_n_exp : 0) - nh;
         // kv=fp4: DeepSeek's own cache layout (the compressed KV and the index keys FP4, the window FP8)
         std::snprintf(b, sizeof b, "INFO context=%lld kv=fp4 kv_resident=%lld expert_slots=%d engine_kind=ds4 "
                                    "cpu_experts=%d ram_experts=%d engine=ds4-0.1",
-                      (long long) o.max_context, (long long) o.max_context, g.nl * g.n_exp - nh, nh, ram_held + peer_ram);
+                      (long long) o.max_context, (long long) o.max_context, slots, nh, ram_held + peer_ram);
         v.push_back(b);
+        if (stages.last) {
+            std::snprintf(b, sizeof b, "INFO combined=1 first_stage_layers=%d first_stage_expert_slots=%d "
+                                       "first_stage_cpu_experts=%d first_stage_ram_experts=%d",
+                          StageLink::cut, StageLink::cut * g.n_exp - peer_cpu, peer_cpu, peer_ram);
+            v.push_back(b);
+        }
         if (commit_kept > 0) {   // (Windows, an integrated GPU: the commit kept experts off the GPU - the server says so)
             std::snprintf(b, sizeof b,
                           "NOTE experts: %.0f GB stay off the GPU - Windows' page file is too small to hold them there; "

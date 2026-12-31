@@ -64,6 +64,8 @@ class Recipe(unittest.TestCase):
         self.assertEqual(first["env"]["DS4_DSPARK_HOT_EXP"], "9")
         self.assertEqual(last["env"]["DS4_DSPARK_HOT_EXP"], "37")
         self.assertEqual(first["env"]["DS4_ENGRAM_THREADS"], "24")
+        self.assertEqual(last["env"]["DS4_ENGRAM_THREADS"], "48")
+        self.assertEqual(standard["env"]["DS4_ENGRAM_THREADS"], "12")
         self.assertEqual(standard["layer_split"], "20")
         self.assertNotIn("DS4_STAGE_REMOTE_EG", standard["env"])
         self.assertEqual(first["user_args"], last["user_args"])
