@@ -204,6 +204,62 @@ Un'immagine può restare in quel prefisso solo quando coincidono sia il contenut
 Un riavvio cancella tutti i checkpoint. Il prompt successivo viene quindi letto dall'inizio, anche in una vecchia
 conversazione.
 
+## Una sessione su quattro schede
+
+Il [server in modalità combinata](../INSTALL.md#run-one-session-on-two-machines) divide i 40
+layer all’ingresso del layer 20. Le due macchine hanno gli stessi file. Ognuna carica
+la propria parte del modello.
+
+| Macchina | CUDA 0 | CUDA 1 |
+|---|---|---|
+| Primo stadio | Layer 0–9 | Layer 10–19 |
+| Server | Layer 20–29 | Layer 30–39 |
+
+Il layer 20 ha le proprie chiavi compresse, il proprio indice e il proprio insieme di candidati.
+Per ogni posizione il primo stadio invia quattro vettori di 5.120 valori F32 e otto coefficienti
+di mescolamento, in tutto 81.952 byte. Ciascuno stadio conserva le righe KV dei propri layer.
+Il [collegamento](../../engine/src/dsv41/ds4_stage.cpp) usa l’ingresso e l’uscita standard di
+un unico processo SSH. A ogni passaggio verifica la posizione e il numero di sequenza.
+
+Durante il prefill il primo stadio può elaborare il blocco successivo mentre la rete
+trasferisce quello precedente e il server ne elabora uno già ricevuto. Il collegamento
+comprime gli esponenti più comuni dei valori F32 e conserva ogni bit, inclusi segno e
+mantissa. La divisione riguarda solo i token nuovi. Con il buffer predefinito, 1.000 token
+formano due blocchi da 500 e 8.192 ne formano quattro da 2.048. Le righe in più vanno
+ai primi blocchi. Il primo stadio può chiedere al server le righe Engram mentre le schede
+sono occupate. Applica i gate di Engram sulle proprie GPU.
+
+La CPU può elaborare gli esperti con poche righe in parallelo alle due GPU
+locali. Il [codice AVX2](../../engine/src/quant/x86/iq1_s_pack_avx2.cpp) prepara in RAM
+una copia dei pesi IQ1 usati più spesso. Le GPU continuano a leggere i blocchi originali.
+Il server somma i sei risultati nell’ordine scelto dal router, indipendentemente da quando arrivano.
+
+Con un nodo NUMA il motore può registrare in sola lettura le pagine dei pesi per il
+trasferimento diretto alle GPU. Con due nodi divide ogni matrice per righe. Le copie
+facoltative per la CPU e le scale Engram condividono un unico limite di memoria.
+Il motore sottrae le pagine bloccate che Linux conta ancora come disponibili, lascia
+24 GiB per le altre allocazioni e riduce o evita le copie se lo spazio scarseggia.
+
+DSpark legge gli stati in ingresso ai layer 37, 38 e 39. Il server tiene il predittore di bozze, verifica
+le proposte e comunica al primo stadio quante posizioni conservare. Ogni layer continua a
+scegliere sei dei suoi 384 esperti. L’altra scheda della stessa macchina può calcolare l’esperto
+condiviso mentre la scheda del layer e la CPU elaborano i sei scelti. I due stadi conservano
+in memoria gli stessi punti di ripresa. Il salvataggio su disco di una sessione parziale è disattivato.
+
+Durante il decode il server invia il token già noto mentre DSpark prepara le proposte
+successive. Le schede possono così elaborare posizioni diverse in contemporanea. Se una
+proposta viene rifiutata, il server termina la lettura delle risposte del primo stadio
+ed entrambi gli stadi ripristinano la finestra e lo stato dell’attenzione compressa
+fino all’ultima posizione accettata.
+
+A parità di pesi, blocchi del prompt e disposizione degli esperti, controlliamo i token e
+i logits FP32 usati per accettare o rifiutare le proposte. La dimensione dei blocchi e lo
+stato della cache possono cambiare i kernel di calcolo e quindi gli arrotondamenti.
+Per una singola risposta misuriamo il tempo tra il primo e l’ultimo token e dividiamo il numero
+dei token successivi al primo per quel tempo. Riportiamo a parte l’attesa del primo token.
+I prompt lunghi trasferiscono più dati sulla rete. La velocità di decode dipende anche da quante
+proposte accetta il modello principale.
+
 ## Come verificare una modifica
 
 Ogni percorso riscritto ha una verifica dedicata.

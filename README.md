@@ -119,6 +119,11 @@ terminal/strata serve
 Open [the chat](http://127.0.0.1:8080/) or run **`terminal/strata-chat`** in another terminal.
 To start the server on demand with just **`strata-chat`**, see [Starting from the terminal](docs/INSTALL.md#start-with-strata-chat).
 
+**Two machines, one conversation.** `terminal/strata serve` uses both cards in this machine.
+With the same installation on a second machine, run `terminal/strata combined --first-stage user@first`
+on the one serving the chat. [Set up combined inference](docs/INSTALL.md#run-one-session-on-two-machines)
+or read [how the four cards share the work](docs/optimizations/README.md#one-session-on-four-cards).
+
 ## Tools
 
 Use **OpenCode** or another OpenAI-compatible client with `http://127.0.0.1:8080/v1`.

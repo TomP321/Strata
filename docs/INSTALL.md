@@ -11,7 +11,8 @@ MXFP8 Engram tables, the Abliterated BF16 projector and the DSpark predictor.
 
 - Linux x86-64, an AVX2 CPU, 128 GiB of RAM and two NVIDIA RTX 4060 Ti 16 GiB cards visible as CUDA 0 and 1.
 - An NVIDIA driver and CUDA Toolkit with `nvcc`, cuBLAS and the CUDA runtime. The development machine used CUDA 13.
-  The build targets `sm_89`. Use a C++20 compiler supported by your CUDA Toolkit and CMake 3.24 or newer.
+  The default build includes native code for `sm_89` and PTX for Ampere or newer cards.
+  Use a C++20 compiler supported by your CUDA Toolkit and CMake 3.24 or newer.
   Setup uses `CUDACXX` when set, then `/usr/local/cuda/bin/nvcc`, then the first `nvcc` on `PATH`.
   On machines with two toolkits, check the compiler in `engine/build/CMakeCache.txt` before rebuilding.
 - Git, GNU patch, the OpenSSL development headers and libcrypto, Python 3.10 or newer with venv and pip, Bash, a current curl (7.83.1 or later), jq, file and the usual Linux command line tools.
@@ -135,6 +136,54 @@ unit under `[Service]` before reloading systemd. The unit runs in the user sessi
 Keep `terminal/` on your PATH to use `strata-chat` from any directory. Exiting chat leaves the server running.
 Use `systemctl --user stop strata-deepseek-1214` to free its memory.
 
+## Run one session on two machines
+
+`terminal/strata serve` is the usual two-card server. Combined inference uses two such machines
+for one request. Install the same Strata revision and nine model files on both. Build on each
+machine with `./setup.sh`. Both need two free CUDA cards when the model starts.
+
+The tested pair has two 16 GiB RTX 4060 Ti cards and 128 GiB of RAM per host on wired gigabit
+Ethernet. The first stage uses a Xeon E5-2680 v4 and the server a Threadripper 1920X.
+The loader uses the cards visible to CUDA on each host. Other capacities, GPU architectures
+and network speeds can change how much fits and how long the client waits.
+
+Choose the server where your client connects. From there, make sure `ssh user@first` reaches
+the other machine with a verified host key and can log in without a prompt. The remote command
+uses the same absolute checkout path by default. Give `--first-root /path/to/Strata` if it differs.
+Quote paths containing spaces. Set any custom model directory for non-interactive SSH sessions too.
+Keep shell startup messages off standard output. The first command checks the two installations
+without loading the model or stopping a service. It compares the engine protocol, model manifest,
+tokenizer hashes, expert profile and recipes. Like `terminal/strata check`, it checks file sizes
+and hashes the first shard. Use the full file check above after moving weights.
+
+```sh
+terminal/strata combined --first-stage user@first --check
+terminal/strata combined --first-stage user@first
+```
+
+Keep the terminal open. Connect to the usual `http://127.0.0.1:8080/v1` on the server.
+The [first stage](optimizations/README.md#one-session-on-four-cards) runs over SSH for the
+life of the server. It loads its own weights. Prompt tokens, image embeddings, Engram rows
+and intermediate activations travel between the two machines. Use two hosts you trust.
+If the link fails, start a new session. The server cannot resume from half of a KV cache.
+
+**Already running Strata as a system service?** If the same unit serves the local API on both
+hosts, you can have Strata check both queues, pause the units and start them again when you exit.
+This option needs `curl`, `nvidia-smi` and permission to run `sudo -n systemctl stop` and
+`sudo -n systemctl start` for that unit on both hosts. Close clients that might submit new work.
+Switching clears in-memory sessions.
+
+```sh
+terminal/strata combined --first-stage user@first --pause-service strata-server.service
+```
+
+Use **Ctrl+C** to return to the separate servers. Each host restarts its own service. A second
+SSH connection keeps the remote service paused and releases it on disconnect or timeout.
+Allow time to reload both models.
+After a power loss, a forced kill or a lost SSH connection during the switch, check
+`systemctl is-active strata-server.service` on each host and start any stopped unit.
+Without `--pause-service`, combined inference leaves system services alone.
+
 ## Connect a coding tool
 
 Use the OpenAI-compatible base URL `http://127.0.0.1:8080/v1` and the ID returned by the server.
@@ -177,7 +226,9 @@ visible card. Stop the server before running them.
 
 ```sh
 cmake -S engine -B engine/build -DSTRATA_BUILD_TESTS=ON -DSTRATA_BUILD_CUDA_TESTS=ON
-cmake --build engine/build --target ds4_marks_test ds4_flow_test ds4_q10_test ds4_iq1_s_test ds4_q6_head_test ds4_prefill_test
+cmake --build engine/build --target ds4_marks_test ds4_flow_test ds4_q10_test ds4_iq1_s_test \
+    ds4_q6_head_test ds4_prefill_test ds4_stage_test ds4_iq1_s_pack_test ds4_attention_test \
+    ds4_k_rows_test ds4_iq1_light_test
 ctest --test-dir engine/build --output-on-failure
 ```
 

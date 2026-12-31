@@ -188,6 +188,60 @@ An image can stay in that prefix only when its content and position both match.
 
 A restart clears every checkpoint. The next prompt is then read from the beginning, even in an old conversation.
 
+## One session on four cards
+
+The [combined server](../INSTALL.md#run-one-session-on-two-machines) splits the 40 layers
+at the input of layer 20. Both machines have the files. Each loads its part of the model.
+
+| Machine | CUDA 0 | CUDA 1 |
+|---|---|---|
+| First stage | Layers 0–9 | Layers 10–19 |
+| Server | Layers 20–29 | Layers 30–39 |
+
+Layer 20 starts its own compressed keys, index and candidate set. The first stage sends
+four vectors of 5,120 floats and eight mixing coefficients per position, 81,952 bytes in
+all. Both stages keep the KV rows of their own layers. The [link](../../engine/src/dsv41/ds4_stage.cpp)
+uses the standard input and output of a single SSH process. It checks the position and
+sequence number at each handoff.
+
+During prefill the first stage can work on the next block while the link carries the
+previous one and the server processes an earlier block. The link packs the common
+exponents of the floats and preserves every bit, including the sign and mantissa.
+Only new prompt tokens enter the split. With the usual buffer size, 1,000 tokens
+become two blocks of 500 and 8,192 become four of 2,048. An odd row goes to the
+earlier block. The first stage can request Engram rows from the server while both
+cards are busy. It applies the Engram gates locally.
+
+Experts with just a few rows can run on the CPU alongside the two local GPU batches.
+The [AVX2 path](../../engine/src/quant/x86/iq1_s_pack_avx2.cpp) prepares a copy of
+frequently used IQ1 weights in RAM. The GPU still reads the original blocks. The
+server combines the six results in router order regardless of when they arrive.
+
+On one NUMA node the engine can register read-only ranges of the mapped weights
+for direct uploads. With two nodes it divides each matrix by rows. The optional
+CPU layout shares a memory budget with the Engram scales. It accounts for pinned
+file pages still reported as available, leaves 24 GiB for other allocations and
+shrinks or skips the extra layout when memory is tight.
+
+DSpark reads the hidden states entering layers 37, 38 and 39. The server keeps the drafter, checks the
+proposals and tells the first stage how many positions to keep. Each layer still selects six
+of its 384 routed experts. The other card in the same machine can compute the shared expert
+while the layer's card and CPU process those six. The stages keep matching live checkpoints.
+Saving a half-session to disk is disabled in this mode.
+
+During decode the server sends the known token while DSpark drafts the next ones.
+Successive positions can then run on different cards. If a draft is rejected, the
+server finishes reading the first stage's replies and both stages restore their own
+window and compressed attention state to the last accepted position.
+
+With the same weights, prompt blocks and expert placement, compare the tokens and
+the FP32 logits used to accept or reject them. Different block sizes and changing cache
+contents can select different matrix kernels and change the rounding. For a single
+reply, measure the time between the first and last tokens. Divide the number
+of tokens after the first by that time. Report the wait for the first token separately.
+Long prompts move more data over the link. The decode rate depends in part on how many
+proposals the main model accepts.
+
 ## Checking a change
 
 Each rewritten path has its own check.

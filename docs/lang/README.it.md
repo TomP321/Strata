@@ -114,6 +114,11 @@ terminal/strata serve
 
 Apri [la chat](http://127.0.0.1:8080/) o esegui **`terminal/strata-chat`** in un secondo terminale. Con `/immagine percorso` alleghi una foto. Con `/aiuto` vedi gli altri comandi. Puoi anche [avviare tutto con **`strata-chat`**](../INSTALL.md#start-with-strata-chat).
 
+**Due macchine, una conversazione.** `terminal/strata serve` usa le due schede di questa macchina.
+Con la stessa installazione su una seconda macchina, esegui `terminal/strata combined --first-stage utente@prima`
+su quella che serve la chat. [Configura la modalità combinata](../INSTALL.md#run-one-session-on-two-machines)
+oppure leggi [come si dividono il lavoro le quattro schede](../optimizations/README.it.md#una-sessione-su-quattro-schede).
+
 ## Strumenti
 
 Usa **OpenCode** o un altro client compatibile con le API OpenAI su `http://127.0.0.1:8080/v1`. Il Terminale elenca un solo modello, `deepseek-v4.1-flash-1214-abliterated-mix-128g`. [Collega il tuo client](../INSTALL.md#connect-a-coding-tool).
