@@ -31,6 +31,8 @@
 #include "ds4_evt.hpp"
 #include "ds4_marks.hpp"
 #include "ds4_model.hpp"
+#include "ds4_stage.hpp"
+#include <cuda_runtime_api.h>
 #include "ds4_experts_rule.hpp"
 #include "ds4_os.hpp"
 #include "strata/platform/io_priority.hpp"
@@ -63,6 +65,7 @@
 #if defined(_WIN32)
 #include <io.h>
 #else
+#include <poll.h>
 #include <unistd.h>
 #include <cerrno>
 #endif
@@ -201,9 +204,15 @@ struct Lines {
             cv.notify_all();
         }).detach();
     }
-    bool next(std::string& l) {
+    bool next(std::string& l, strata::ds4::Model* pair = nullptr) {
         std::unique_lock<std::mutex> lk(mu);
-        cv.wait(lk, [&] { return !q.empty() || eof; });
+        const auto ready = [&] { return !q.empty() || eof; };
+        if (!pair) cv.wait(lk, ready);
+        else while (!cv.wait_for(lk, std::chrono::minutes(1), ready)) {
+            lk.unlock();
+            if (!pair->keep_stage_alive()) return false;
+            lk.lock();
+        }
         if (q.empty()) return false;
         l = q.front();
         q.pop_front();
@@ -510,6 +519,14 @@ bool gpu_fatal_text(const std::string& e) {
         if (e.find(w) != std::string::npos) return true;
     return false;
 }
+[[noreturn]] void stage_failed() {
+    // A replacement worker would have no KV for the live conversation. Let
+    // the server start a fresh pair for the next request.
+    std::fprintf(stderr, "ds4: first stage disconnected or out of sync, ending combined inference\n");
+    std::printf("ERR combined inference lost the first stage\n");
+    std::fflush(stdout);
+    std::_Exit(3);
+}
 [[noreturn]] void die_gpu_fatal(const std::string& e) {
     std::fprintf(stderr, "ds4: fatal GPU error (%s): the GPU context cannot be used again, so the engine ends and the server starts it again\n",
                  e.c_str());
@@ -681,7 +698,7 @@ int serve(strata::ds4::Model& m, const std::string& eos_list, bool spec, float c
     // shorter one is read again in about the time its slot would take).  Text only: a conversation that holds pictures
     // is not set aside, and a prompt with pictures takes none back.
     const auto env_num = [](const char* k, double d) { const char* v = std::getenv(k); return v ? std::atof(v) : d; };
-    const bool slot_keep =
+    const bool slot_keep = !m.combined() &&
         std::getenv("STRATA_DS4_SLOT_KEEP") != nullptr && std::atoi(std::getenv("STRATA_DS4_SLOT_KEEP")) != 0;
     const bool reuse = std::getenv("STRATA_DS4_REUSE") == nullptr || std::atoi(std::getenv("STRATA_DS4_REUSE")) != 0;
     int slot_max = slot_keep ? std::max(0, (int) env_num("STRATA_DS4_SLOT_CAP", 4)) : 0;
@@ -945,6 +962,7 @@ int serve(strata::ds4::Model& m, const std::string& eos_list, bool spec, float c
     // the state as the read keeps it at a shared start: kept apart (a copy of it), unless it already is
     // (at > 0: the state as it stood at that restore point of the read, which went on past it - no stop at the start)
     const auto prefix_keep = [&](size_t at = 0) {
+        if (m.combined()) return;   // the live marks are kept on both hosts
         const std::vector<int32_t> t = at > 0 ? std::vector<int32_t>(m.tokens().begin(), m.tokens().begin() + (long) at)
                                               : m.tokens();
         if (prefix_max <= 0 || t.size() < prefix_min) return;
@@ -1467,6 +1485,7 @@ int serve(strata::ds4::Model& m, const std::string& eos_list, bool spec, float c
         m.set_progress(nullptr);   // (its lambda reads this call's locals)
         if (ok && !stopped && done < total) return true;   // (a piece: more to read)
         m.set_images({});
+        if (m.stage_failed()) stage_failed();
         if (inject_fatal_now()) die_gpu_fatal("injected (DS4_INJECT_FATAL): an illegal memory access was encountered");
         if (!ok && gpu_fatal_text(err)) die_gpu_fatal(err);
         if (stopped || (!ok && m.cancelled())) {
@@ -1507,8 +1526,9 @@ int serve(strata::ds4::Model& m, const std::string& eos_list, bool spec, float c
     const bool multi = m.seq_count() > 1;
     while (!multi) {   // one conversation: a request at a time
         settle_start();   // (nothing in flight: this is the idle)
-        const bool have_line = in.next(line);
+        const bool have_line = in.next(line, m.combined() ? &m : nullptr);
         settle_stop();    // (a line arrived, or the input closed)
+        if (m.stage_failed()) stage_failed();
         if (!have_line) break;
         if (line == "QUIT") break;
         const bool geni = line.rfind("GENI ", 0) == 0;
@@ -1602,6 +1622,7 @@ int serve(strata::ds4::Model& m, const std::string& eos_list, bool spec, float c
                 if (!round(m, tok, room, try_spec, r.conf >= 0 ? r.conf : conf_min, r.temperature, r.top_p, r.top_k,
                            r.min_p, r.seed, counter, got,
                            off, acc, err, r.cum)) {
+                    if (m.stage_failed()) stage_failed();
                     if (gpu_fatal_text(err)) die_gpu_fatal(err);
                     std::fprintf(stderr, "ds4: %s\n", err.c_str());
                     finish = "cancel";
@@ -2761,6 +2782,22 @@ int main(int argc, char** argv) {
         } else if (a == "--version") {
             std::printf("strata-dsv41 %s build %s\n", STRATA_VERSION, DS4_BUILD_ID);
             return 0;
+        } else if (a == "--stage-info") {
+            // Ask CUDA for the two visible devices, respecting device order
+            // and CUDA_VISIBLE_DEVICES. A running service may still own them.
+            cudaDeviceProp card[2]{};
+            char address[2][32]{};
+            for (int i = 0; i < 2; ++i) {
+                if (cudaGetDeviceProperties(&card[i], i) != cudaSuccess ||
+                    cudaDeviceGetPCIBusId(address[i], sizeof(address[i]), i) != cudaSuccess) {
+                    std::fprintf(stderr, "combined mode needs two visible CUDA cards per host\n");
+                    return 1;
+                }
+            }
+            std::printf("%s/%08x\n", STRATA_VERSION, strata::ds4::StageFrame{}.version);
+            for (int i = 0; i < 2; ++i)
+                std::printf("%s %zu %d\n", address[i], card[i].totalGlobalMem >> 20, 10 * card[i].major + card[i].minor);
+            return 0;
         }
         else if (a == "--ids") ids_s = val("--ids");
         else if (a == "--n") n = std::atoi(val("--n").c_str());
@@ -2811,8 +2848,34 @@ int main(int argc, char** argv) {
     o.vision_lazy = serve_mode && !vision_resident && !o.vision_only;   // (--vision-lazy is the same as the default; kept for configs that name it)
     strata::ds4::Model m;
     std::string err;
-    if (!m.load(o, err)) {
-        std::fprintf(stderr, "maya-ds4: %s\n", err.c_str());
+    if (!serve_mode && (std::getenv("DS4_STAGE_HOST") || std::getenv("DS4_STAGE_WORKER"))) {
+        std::fprintf(stderr, "combined mode needs --serve\n");
+        return 2;
+    }
+    {
+        // Loading cold weights may take minutes. If SSH closes during
+        // that time, release the worker's cards for the standard server.
+        // No command or weight data is read by this check.
+        std::jthread watch;
+        if (std::getenv("DS4_STAGE_WORKER")) {
+            watch = std::jthread([](std::stop_token stop) {
+                pollfd input{STDIN_FILENO, 0, 0};
+                while (!stop.stop_requested()) {
+                    if (poll(&input, 1, 200) > 0 && (input.revents & (POLLHUP | POLLERR | POLLNVAL))) {
+                        std::fprintf(stderr, "ds4: first stage disconnected during load\n");
+                        std::_Exit(3);
+                    }
+                }
+            });
+        }
+        if (!m.load(o, err)) {
+            std::fprintf(stderr, "maya-ds4: %s\n", err.c_str());
+            return 1;
+        }
+    }
+    if (std::getenv("DS4_STAGE_WORKER")) {
+        if (m.serve_stage(err)) return 0;
+        std::fprintf(stderr, "ds4 first stage: %s\n", err.c_str());
         return 1;
     }
     if (!g_suffix_cli_set) {

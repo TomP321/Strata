@@ -1,10 +1,10 @@
 # Strata Engine - top-level build.
 #
-# The two RTX 4060 Ti cards use sm_89. Keep the CPU tiers in separate translation units so the
-# same build runs on the Threadripper and the Xeon.
+# Keep native code for the reference RTX 4060 Ti cards and PTX for other
+# Ampere or newer cards. Each host can also supply its own CUDAARCHS.
 cmake_minimum_required(VERSION 3.24)
 if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES AND NOT DEFINED ENV{CUDAARCHS})
-  set(CMAKE_CUDA_ARCHITECTURES "89-real" CACHE STRING "CUDA SM for the two RTX 4060 Ti cards")
+  set(CMAKE_CUDA_ARCHITECTURES "89-real;80-virtual" CACHE STRING "CUDA architectures for the local GPUs")
 endif()
 project(strata VERSION 0.1.92 LANGUAGES CXX CUDA)
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$")

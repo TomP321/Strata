@@ -56,6 +56,10 @@ struct Finish {
     long long pdst_stride = 0;
 };
 void finish(float* x, int n_vec, int len, long long stride, const Finish& f, cudaStream_t s);
+#if !defined(STRATA_USE_HIP) && !defined(STRATA_METAL)
+/// 512-wide attention output: inverse RoPE, FP8 round trip, then FP16 for wo_a. Leaves x unmodified.
+void finish_prompt_f16(float* x, int n_vec, Finish f, uint16_t* out, cudaStream_t s);
+#endif
 
 /// Hyper-Connections, row t of each [T][..] array: mixes[t][m] = (h_flat . fn[m]) * rsqrt(mean(h_flat^2) + eps), then
 /// pre / post / comb as hc_split_sinkhorn (comb[t][j * hc + k], j the source stream, k the destination).  Strides: mixes
@@ -155,6 +159,9 @@ void cand_blocks(const float* score, long long stride, int T, const Rows& r, int
 struct AttnScratch {
     uint16_t* rows = nullptr;   // [max_t * cap][512] BF16
     int max_t = 0, cap = 0;     // queries, rows a query (at least the sel_stride)
+    bool linear = false;       // full window and each query's contiguous compressed rows
+    uint16_t* slab = nullptr;  // prefill only: room for slab_rows complete keys of 512 BF16 values
+    int slab_rows = 0;
 };
 constexpr int kAttnScratchT = 7;   // (the staged kernel wins from 8 queries: V100, Sun)
 struct AttnRows {
@@ -167,6 +174,13 @@ struct AttnRows {
 void sparse_attn(const float* q, const uint16_t* win, const void* ckv, const int* sel, int sel_stride,
                  const AttnRows& a, const float* sink, int heads, int d, int T, float scale, float* out, cudaStream_t s,
                  int ckv_fmt = kKvFp4, int heads_per_block = 0, const AttnScratch* scr = nullptr, bool swizzle = false);
+#if !defined(STRATA_USE_HIP) && !defined(STRATA_METAL)
+/// Full 512-wide prompt heads, 64 rotary channels, FP4 compressed keys. The input
+/// Q is unrotated. Returns false without launching if this layout needs the fallback.
+bool sparse_prompt_f16(const float* q, const uint16_t* win, const void* ckv, const int* sel, int sel_stride,
+                       const AttnRows& a, const float* sink, int heads, int T, float scale, const float* freqs,
+                       uint16_t* out, const AttnScratch& scr, cudaStream_t s);
+#endif
 /// The window buffer: ext[r] = ring[(p0 - n + r) % n] for the n rows before p0 (zeros before position 0); afterwards
 /// ring[(p0 + t) % n] = ext[n + t] for t < T.  The ring's rows kKvFp8 (each group of 32 at the smallest power-of-two
 /// scale its BF16 values fit under: exact for values on the FP8 grid, the window's), the window buffer's BF16 (p0 = n:
@@ -202,6 +216,8 @@ void engram_gate(float* h, const float* kv, const float* w, int hc, int dim, int
 struct Gather {
     int src[kWin * kPicks];
 };
+// Prompt rows selected by device indices. Both matrices are float4 aligned, cols a multiple of four.
+void gather_indexed(const float* x, const int* idx, int n, int cols, float* out, cudaStream_t s);
 void gather_rows(const float* x, const Gather& g, int n, int cols, float* out, cudaStream_t s);
 /// The MoE's sum, token t: out[t] = sum_j w[t][j] ed[row[t][j]] (its VRAM experts, in pick order) + cpu[t] (when its
 /// cpu flag is set) + sh[t].
@@ -270,6 +286,10 @@ void init_pre(float* pre, int T, cudaStream_t s);
 void hc_mean(const float* h, int T, int hc, int dim, float* out, long long out_stride, cudaStream_t s);
 /// out[t][i] = i for i < n, rows `stride` apart (the drafter's block rows as every query's selection).
 void iota_rows(int* out, int T, int n, int stride, cudaStream_t s);
+// Prompt helpers: up to 32 contiguous bounds by value and aligned rows
+// from pinned, device-mapped memory. Neither waits for the DMA queue.
+void prompt_bounds(int* out, const int* host, int n, cudaStream_t s);
+void prompt_read(void* out, const void* mapped, size_t bytes, cudaStream_t s);
 /// The DSpark markov head: logits[v] += E[*tok] . H[v] for v < V (E BF16 [V][R], H F16 [V][R]).
 void markov_add(float* logits, const uint16_t* E, const uint16_t* H, const int* tok, int V, int R, cudaStream_t s);
 /// The same bias with the head quantised to Q8_0 blocks of 32 (34 B a block: F16 d and 32 int8, R a multiple of 32).

@@ -29,6 +29,10 @@ struct IqCpu {
 };
 /// The layer's geometry; false (err) when this build or ggml-cpu cannot take it.
 bool iq_cpu_fmt(int tg, int td, int n_embd, int n_ff, IqCpu& f, std::string& err);
+/// Available only when the original IQ1_S row dispatcher selects AVX2.
+bool iq1_pack_available();
+/// IQ1_M additionally requires the corresponding AVX2 dot and row dispatcher.
+bool iq1_m_pack_available();
 /// x (k values) as the activation type `act` (f.gu_act / f.d_act) into dst.
 void iq_cpu_quant(int act, const float* x, int k, void* dst);
 /// ff[t][r] = clamped swiglu(gate_r . a[t], up_r . a[t]) for rows [r0, r1) (limit 0: no clamp), nt tokens.

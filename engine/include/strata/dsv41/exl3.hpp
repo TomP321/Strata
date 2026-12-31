@@ -159,6 +159,7 @@ struct SetArgs {
     // every column block of an expert (18-36 reads of 1.8-3.7 MB on a prompt) - MarLin's "small operand cheap".
     const uint16_t* x16 = nullptr;
     int skip_ge = 0;    // (ds4's low-bit GGUF experts) > 0: experts of at least this many rows are the caller's (FP16 GEMMs)
+    bool paired = false;  // 1214 prompt running on two hosts
 #if defined(STRATA_METAL)   // (only on Metal: keeps the CUDA / HIP struct as it was)
     const int* hbounds = nullptr;   // the same bounds on the host: [n_exp + 1], absolute rows
     int total_rows = 0;             // the set's rows in all

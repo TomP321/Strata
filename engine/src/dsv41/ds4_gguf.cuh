@@ -30,6 +30,7 @@ constexpr int kFmtMXFP4 = 2;   // x3::ExpertLayout::fmt (and an expert's matrix 
 constexpr int kFmtQ8_0 = 3;    // x3::Mat::fmt: ggml's Q8_0, an FP16 scale and 32 int8 in 34 bytes (UD-Q4_K_XL's dense)
 constexpr int kFmtGG = 4;      // x3::Mat::fmt: ggml's low-bit block type m.K (ds4_iq.cuh's: IQ2_XXS ..
                                // Q4_K), [n][k / 256]
+constexpr int kFmtKRows = 5;  // dense Q4_K or Q5_K rows in device order, m.K still the file type
 constexpr int kMxBlock = 32, kMxBytes = 17, kQ8Bytes = 34;
 constexpr int kTypeMXFP4 = 39;   // ggml's type id
 
@@ -102,8 +103,8 @@ void rows(const x3::Mat& m, uint16_t* dst, bool bf16, cudaStream_t s);
 void moe_gate_up(const x3::MoeArgs& a, const float* x, float* h, cudaStream_t s, const ExpertMix* mix = nullptr);
 void moe_down(const x3::MoeArgs& a, const float* h, const float* sh_out, float* out, cudaStream_t s);
 void moe_down(const x3::MoeArgs& a, const float* h, const float* sh_out, float* out, cudaStream_t s, const unsigned* wait_ptr, unsigned wait_val,
-              const ExpertMix* mix = nullptr);
-bool win_experts(const x3::WinArgs& a, cudaStream_t s, const ExpertMix* mix = nullptr);
+              const ExpertMix* mix = nullptr, cudaEvent_t shared_ready = nullptr);
+bool win_experts(const x3::WinArgs& a, cudaStream_t s, const ExpertMix* mix = nullptr, cudaEvent_t shared_ready = nullptr);
 void set_gate_up(const x3::SetArgs& a, const float* x, int ldx, const int* row_idx, uint16_t* h16, int ldh,
                  cudaStream_t s);
 void set_down(const x3::SetArgs& a, const uint16_t* h16, int ldh, float* y, int ldy, cudaStream_t s);

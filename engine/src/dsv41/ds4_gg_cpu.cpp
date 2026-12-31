@@ -8,6 +8,7 @@
 #include "strata/quant/dequant.hpp"
 #include "strata/quant/dot.hpp"
 #include "strata/quant/isa.hpp"
+#include "strata/quant/iq1_s_pack.hpp"
 #include "strata/quant/selfcheck.hpp"
 #include "strata/quant/types.hpp"
 
@@ -21,6 +22,8 @@
 
 namespace strata::quant::avx2 {
 void dot_iq1_s_q8_K(int, float*, const void*, const void*);
+void z1_dot_iq1m(int, float*, const void*, const void*);
+void z1_fast_rows(int, const void*, size_t, const void* const*, int, float* const*, int, int, float);
 void iq1_s_rows(int, const uint8_t*, size_t, const void* const*, int, float* const*, int, int);
 }
 
@@ -69,6 +72,14 @@ bool dbg() {
 void dots(int type, const uint8_t* w, size_t rb, int n, const void* const* act, int nt,
           float* const* out, int r0, int r1) {
     if (nt <= 0 || r0 >= r1) return;
+    if (type == static_cast<int>(sq::Type::IQ1_S) && rb == sq::avx2::iq1_s_pack_bytes(n)) {
+        sq::avx2::iq1_s_packed_rows(n, w, rb, act, nt, out, r0, r1);
+        return;
+    }
+    if (type == static_cast<int>(sq::Type::IQ1_M) && rb == sq::avx2::iq1_m_pack_bytes(n)) {
+        sq::avx2::iq1_m_packed_rows(n, w, rb, act, nt, out, r0, r1);
+        return;
+    }
     if (type == kTypeQ1_0) {
         q10_rows(w, rb, n, act, nt, out, r0, r1);
         return;
@@ -165,6 +176,16 @@ bool gg_cpu_fmt(int tg, int td, int n_embd, int n_ff, IqCpu& f, std::string& err
         return false;
     }
     return true;
+}
+
+bool iq1_pack_available() {
+    const auto c = cached_type(static_cast<int>(sq::Type::IQ1_S));
+    return c.dot && c.dot->fn == sq::avx2::dot_iq1_s_q8_K;
+}
+
+bool iq1_m_pack_available() {
+    const auto c = cached_type(static_cast<int>(sq::Type::IQ1_M));
+    return c.dot && c.dot->fn == sq::avx2::z1_dot_iq1m && c.dot_mt && c.dot_mt->fn == sq::avx2::z1_fast_rows;
 }
 
 void gg_cpu_quant(int act, const float* x, int k, void* dst) {

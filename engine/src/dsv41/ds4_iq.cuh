@@ -23,6 +23,11 @@ constexpr int kQ5_K = 13, kQ6_K = 14;   // (the dense matrices' K-quants, GEMV o
 constexpr int kQ2_K = 10, kQ3_K = 11, kQ4_K = 12, kIQ2_XXS = 16, kIQ2_XS = 17, kIQ3_XXS = 18, kIQ1_S = 19,
               kIQ4_NL = 20, kIQ3_S = 21, kIQ2_S = 22, kIQ4_XS = 23, kIQ1_M = 29, kQ1_0 = 41;
 
+// Internal device layouts. A negative type is never read from a file.
+// Preserve all the original quantized values, scales, minimums and row sizes.
+constexpr int kQ4Rows = -kQ4_K, kQ5Rows = -kQ5_K;
+bool pack_k_rows(int type, uint8_t* w, int k, int n, cudaStream_t s);
+
 /// The trellis types (Strata's, ds4_tq.cu): ggml's TQK6 / TQK7 (145 / 146, the table codebook) and the experimental
 /// TQK5X / TQK4X (224 / 225, computed codebook) and TQK5T / TQK4T (226 / 227, table): a block of 128 values is
 /// {fp16 d; 32 steps of K bits}, 2 + 4 K bytes (tools/trellis/tqenc.hpp).  They go through the same entry points below.
@@ -107,6 +112,7 @@ struct SetArgs {
     int tg = 0, td = 0;
     int skip_le = 0;   // (the tiles) the experts of at most this many rows are left out: the light kernels took them
     int skip_ge = 0;   // (the tiles) > 0: the experts of at least this many rows are left out - the caller's GEMMs
+    bool paired = false;   // combined prefill only
 #if defined(STRATA_METAL)   // (only on Metal: the CUDA and HIP kernels take this struct by value, so its size is part of their ABI)
     const int* hbounds = nullptr;   // the bounds on the host: [n_exp + 1], absolute rows
     int total_rows = 0;             // the set's rows in all
@@ -133,6 +139,9 @@ void swiglu_f16(const float* gu, int ld, int n, int ff, float limit, uint16_t* h
 /// expert then; true: they take those of more rows (skip_le 16).
 bool light_gate_up(const SetArgs& a, cudaStream_t s);
 bool light_down(const SetArgs& a, cudaStream_t s);
+// Same Q8/32 as the light kernels for a compact set of rows. The caller
+// supplies rows * k bytes followed by rows * (k / 32) float scales.
+void light_activations(const float* x, const uint16_t* h, const int* idx, int k, int rows, int8_t* dst, cudaStream_t s);
 
 /// GEMV jobs on such matrices (an expert's views on the host-routed path): y[c][r] = alpha (row r . x_c) + bias[r] for
 /// ncol activations, x as int8 rows (xq + c k, scales xd + c k / 32).

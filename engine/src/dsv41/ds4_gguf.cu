@@ -1186,7 +1186,7 @@ size_t row_stride(const x3::Mat& m) {   // values (BF16) or bytes (MXFP4, Q8_0, 
     if (m.ld > 0) return (size_t) m.ld;
     return m.fmt == kFmtMXFP4 ? mx_row_bytes(m.k)
            : m.fmt == kFmtQ8_0 ? q8_row_bytes(m.k)
-           : m.fmt == kFmtGG   ? type_row_bytes(m.K, m.k)
+           : m.fmt == kFmtGG || m.fmt == kFmtKRows ? type_row_bytes(m.K, m.k)
                                : (size_t) m.k;
 }
 // a layer's low-bit experts as ds4_iq's arguments (false: its types not covered - printed)
@@ -1258,7 +1258,7 @@ x3::Mat view(const x3::Mat& m, int c0, int nc) {
 
 bool pack_q6_head(x3::Mat& m, cudaStream_t s) {
     if (m.fmt != kFmtGG || m.K != iq::kQ6_K || !m.raw || ((uintptr_t) m.raw & 15u) ||
-        m.k != head6::kCols || m.n != 129280 || row_stride(m) != head6::kPitch) return false;
+        m.k != head6::kCols || (m.n != 129280 && m.n != 64640) || row_stride(m) != head6::kPitch) return false;
     cudaPointerAttributes a{};
     int id = -1;
     if (cudaGetDevice(&id) != cudaSuccess || cudaPointerGetAttributes(&a, m.raw) != cudaSuccess ||
@@ -1272,7 +1272,7 @@ bool mv_q6_head(const x3::MvJob& q, cudaStream_t s) {
     const x3::Mat& m = *q.m;
     Scratch* sc = scratch(s);
     if (!sc || !q.xf || !q.y || q.ncol < 1 || q.ncol > 8 || q.ncol > x3::kMaxMvCols ||
-        m.k > kMaxQK || m.fmt != kFmtGG || m.n != 129280) return false;
+        m.k > kMaxQK || m.fmt != kFmtGG || (m.n != 129280 && m.n != 64640)) return false;
     QuantItems qi;
     qi.n = 0;
     const int ix = quant_add(qi, q.xf, q.ncol > 1 ? q.xf_cs : (size_t) m.k, q.ncol, m.k, sc->mq, sc->md);
@@ -1322,7 +1322,7 @@ bool mv(const x3::MvJob* jobs, int n, cudaStream_t s) {
     for (int i = 0; i < n; ++i) {
         const x3::MvJob& q = jobs[i];
         const x3::Mat& m = *q.m;
-        if (m.fmt == kFmtGG) {   // the activations rounded to int8 (job i's rows of the scratch), then ds4_iq's GEMV
+        if (m.fmt == kFmtGG || m.fmt == kFmtKRows) {   // the activations rounded to int8, then ds4_iq's GEMV
             Scratch* sc = scratch(s);
             if (sc == nullptr || m.raw == nullptr || q.xf == nullptr || q.y == nullptr || q.ncol < 1 ||
 #if !defined(STRATA_METAL)
@@ -1338,7 +1338,7 @@ bool mv(const x3::MvJob* jobs, int n, cudaStream_t s) {
             iq::MvJob& b = IJ[nij++];
             b.w = (const uint8_t*) m.raw;
             b.ld = row_stride(m);
-            b.type = m.K;
+            b.type = m.fmt == kFmtKRows ? -m.K : m.K;
             b.k = m.k;
             b.n = m.n;
             b.ncol = q.ncol;
@@ -1464,8 +1464,9 @@ void rows(const x3::Mat& m, uint16_t* dst, bool bf16, cudaStream_t s) {
         return;
     }
 #endif
-    if (m.fmt == kFmtGG && m.raw != nullptr) {   // a K-quant / i-quant dense matrix (the ISTA-DAS sets' Q5_K): its own dequantizer
-        if (!iq::dequant_rows(m.K, m.raw, row_stride(m), m.k, m.n, dst, bf16, s)) fail("rows: a low-bit type not covered");
+    if ((m.fmt == kFmtGG || m.fmt == kFmtKRows) && m.raw != nullptr) {
+        const int type = m.fmt == kFmtKRows ? -m.K : m.K;
+        if (!iq::dequant_rows(type, m.raw, row_stride(m), m.k, m.n, dst, bf16, s)) fail("rows: a low-bit type not covered");
         return;
     }
     if ((m.fmt != kFmtBF16 && m.fmt != kFmtQ8_0) || m.raw == nullptr) {
@@ -1634,7 +1635,7 @@ void moe_down(const x3::MoeArgs& a, const float* h, const float* sh_out, float* 
 }
 
 void moe_down(const x3::MoeArgs& a, const float* h, const float* sh_out, float* out, cudaStream_t s, const unsigned* wait_ptr, unsigned wait_val,
-              const ExpertMix* mix) {
+              const ExpertMix* mix, cudaEvent_t shared_ready) {
     if (!mx_geometry("moe_down", a.k, a.n_embd, a.n_ff) || h == nullptr) return;
     Scratch* sc = scratch(s);
     if (sc == nullptr) return;
@@ -1668,6 +1669,7 @@ void moe_down(const x3::MoeArgs& a, const float* h, const float* sh_out, float* 
     // and the per-slot sequence matching used by the window path, on this stream.
 #if !defined(STRATA_METAL)
     if (wait_ptr != nullptr) strata_ds4_launch(mx_wait_kernel, 1, 32, 0, s, wait_ptr, wait_val);
+    if (shared_ready) cudaStreamWaitEvent(s, shared_ready, 0);
 #endif
     CombArgs c{};
     c.plan_ptr = a.plan_ptr;
@@ -1689,7 +1691,7 @@ void moe_down(const x3::MoeArgs& a, const float* h, const float* sh_out, float* 
     check("moe_down");
 }
 
-bool win_experts(const x3::WinArgs& a, cudaStream_t s, const ExpertMix* mix) {
+bool win_experts(const x3::WinArgs& a, cudaStream_t s, const ExpertMix* mix, cudaEvent_t shared_ready) {
     if (a.T < 1 || a.T > kMaxEnt || !mx_geometry("win_experts", a.k, a.n_embd, a.n_ff) || a.h == nullptr ||
         a.part == nullptr || a.out == nullptr) {
         std::fprintf(stderr, "ds4 gguf win_experts: not covered (T %d)\n", a.T);
@@ -1756,6 +1758,7 @@ bool win_experts(const x3::WinArgs& a, cudaStream_t s, const ExpertMix* mix) {
 #if !defined(STRATA_METAL)
     // (this port's dispatches are synchronous and nothing is published to wait for: ds4_kernels.cu's wait_seq)
     if (a.wait_ptr != nullptr) strata_ds4_launch(mx_wait_kernel, 1, 32, 0, s, a.wait_ptr, a.wait_val);
+    if (shared_ready) cudaStreamWaitEvent(s, shared_ready, 0);
 #endif
     CombArgs c{};
     c.plan_ptr = a.plan_ptr;
@@ -1794,6 +1797,7 @@ iq::SetArgs iq_set(const x3::SetArgs& sa) {   // a set as ds4_iq's arguments (th
     q.limit = sa.limit;
     q.xf16 = sa.x16;
     q.skip_ge = sa.skip_ge;
+    q.paired = sa.paired;
 #if defined(STRATA_METAL)
     q.hbounds = sa.hbounds;
     q.total_rows = sa.total_rows;
@@ -1832,6 +1836,12 @@ void set_gate_up(const x3::SetArgs& sa, const float* x, int ldx, const int* row_
         q.h = h16;
         q.ldo = ldh;
         q.tg = q.td = kTypeMXFP4;
+#if !defined(STRATA_USE_HIP) && !defined(STRATA_METAL)
+        if (iq::set_gate_up(q, s)) {
+            check("set_gate_up");
+            return;
+        }
+#endif
         if (iq::light_gate_up(q, s)) {
             if (sa.max_rows <= 16) {
                 check("set_gate_up");
@@ -1893,6 +1903,12 @@ void set_down(const x3::SetArgs& sa, const uint16_t* h16, int ldh, float* y, int
         q.y = y;
         q.ldo = ldy;
         q.tg = q.td = kTypeMXFP4;
+#if !defined(STRATA_USE_HIP) && !defined(STRATA_METAL)
+        if (iq::set_down(q, s)) {
+            check("set_down");
+            return;
+        }
+#endif
         if (iq::light_down(q, s)) {
             if (sa.max_rows <= 16) {
                 check("set_down");

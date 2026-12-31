@@ -130,6 +130,11 @@ public:
     Model();
     ~Model();
     bool load(const Options& o, std::string& err);
+    /// Run the first twenty layers for one server over its private input and output.
+    bool serve_stage(std::string& err);
+    bool combined() const;
+    bool keep_stage_alive();
+    bool stage_failed() const;
 
     /// Feeds `token` at position pos(); with logits, the next token's logits are left on the head's device.
     bool step(int token, bool logits, std::string& err);

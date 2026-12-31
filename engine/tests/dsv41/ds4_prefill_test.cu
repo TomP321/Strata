@@ -114,6 +114,143 @@ bool attention() {
     return true;
 }
 
+// Pre-expand all available keys, including indices outside the top-k
+// prefix. Exercise odd tails, a partial slab and the scratch-size fallback.
+bool prompt_attention() {
+    using namespace strata::ds4;
+    constexpr int W = 128, D = 512, T = 131, K = 257, C = 1536, offset = 37;
+    std::mt19937 rng(1214);
+    std::vector<float> q(T * 64 * D), sink(64), a(q.size()), b(a);
+    std::vector<uint16_t> win((offset + T + W) * D);
+    std::vector<int> sel(T * K);
+    constexpr int stride = (int) kv_row_bytes(kKvFp4, D);
+    std::vector<uint8_t> kv(C * stride);
+    for (auto v : {&q, &sink})
+        for (auto& f : *v) f = (int(rng() % 65536) - 32768) / 32769.0f;
+    for (auto& f : win) f = (uint16_t) (0x3e00 | (rng() & 0x81ff));
+    for (size_t i = 0; i < kv.size(); ++i) kv[i] = (uint8_t) (i % stride < D / 2 ? rng() : 1 + rng() % 72);
+    auto *x = upload(q), *z = upload(sink), *y = upload(a);
+    auto* w = upload(win);
+    auto* c = upload(kv);
+    auto* ids = upload(sel);
+    AttnScratch scr;
+    check(cudaMalloc(&scr.slab, (size_t) C * D * sizeof(uint16_t)));
+    std::vector<float> freq(32);
+    for (int j = 0; j < 32; ++j) freq[j] = std::pow(10000.0f, -j / 32.0f);
+    auto *rot = upload(q), *fr = upload(freq);
+    std::vector<uint16_t> ref(q.size()), got(q.size());
+    auto* out = upload(got);
+    for (int h : {16, 32, 48, 64}) {
+        for (int ratio : {0, 1, 2}) {
+            AttnRows r{};
+            r.gen = 1, r.win = W, r.R = ratio, r.kcap = K;
+            r.p0 = h == 16 || h == 32 ? 0 : 1280;
+            r.t0 = h == 16 ? 0 : offset;
+            const size_t bytes = (size_t) T * h * D * sizeof(float);
+            const int count = ratio ? (int) ((r.p0 + r.t0 + T) / ratio) : 0;
+            for (int t = 0; t < T; ++t) {
+                const int n = ratio ? (int) ((r.p0 + r.t0 + t + 1) / ratio) : 0;
+                for (int i = 0; i < std::min(n, K); ++i) sel[t * K + i] = n > K ? (int) (rng() % n) : i;
+            }
+            check(cudaMemcpy(ids, sel.data(), sizeof(int) * sel.size(), cudaMemcpyHostToDevice));
+            for (int mode = 0; mode < 3; ++mode) {
+                scr.slab_rows = mode == 2 ? count - 1 : count;
+                check(cudaMemset(y, mode ? 0x7f : 0, bytes));
+                sparse_attn(x, w, ratio ? c : nullptr, ids, K, r, z, h, D, T, 0.04419417f, y, nullptr, kKvFp4,
+                            0, mode ? &scr : nullptr, true);
+                check(cudaMemcpy(mode ? b.data() : a.data(), y, bytes, cudaMemcpyDeviceToHost));
+                if (mode && std::memcmp(a.data(), b.data(), bytes)) return false;
+            }
+            Finish f;
+            f.vpp = h;
+            f.freqs = fr;
+            f.rd = 64;
+            f.pos = (int) (r.p0 + r.t0);
+            scr.slab_rows = count;
+            check(cudaMemcpy(rot, x, bytes, cudaMemcpyDeviceToDevice));
+            finish(rot + D - 64, T * h, 64, D, f, nullptr);
+            sparse_attn(rot, w, ratio ? c : nullptr, ids, K, r, z, h, D, T, 0.04419417f, y, nullptr,
+                        kKvFp4, 0, &scr, true);
+            f.inverse = 1;
+            f.quant = 1;
+            finish_prompt_f16(y, T * h, f, out, nullptr);
+            check(cudaMemcpy(ref.data(), out, bytes / 2, cudaMemcpyDeviceToHost));
+            check(cudaMemset(out, 0xa5, bytes / 2));
+            auto integrated = [&](int heads, int n) {
+                return sparse_prompt_f16(x, w, ratio ? c : nullptr, ids, K, r, z, heads, n, 0.04419417f,
+                                         fr, out, scr, nullptr);
+            };
+            scr.slab_rows = count - 1;
+            if (integrated(h, T)) return false;
+            scr.slab_rows = count;
+            if (integrated(24, T) || integrated(h, kAttnScratchT) || !integrated(h, T)) return false;
+            check(cudaMemcpy(got.data(), out, bytes / 2, cudaMemcpyDeviceToHost));
+            if (std::memcmp(ref.data(), got.data(), bytes / 2)) {
+                std::fprintf(stderr, "Fused attention differs at h=%d ratio=%d\n", h, ratio);
+                return false;
+            }
+        }
+    }
+    for (auto ptr : {x, z, y, rot, fr}) check(cudaFree(ptr));
+    check(cudaFree(out));
+    check(cudaFree(w));
+    check(cudaFree(c));
+    check(cudaFree(ids));
+    check(cudaFree(scr.slab));
+    return true;
+}
+
+// Preserve every Q bit, including the unrotated prefix. Compare the fused output
+// against the same inverse rotation, FP8 round trip and FP16 conversion.
+bool prompt_finish() {
+    using namespace strata::ds4;
+    constexpr int heads = 24, dim = 512, rows = 59 * heads, count = rows * dim;
+    std::mt19937 rng(914);
+    std::vector<float> x(count), a(count), b(count), freq(dim / 2);
+    std::vector<uint16_t> out(count);
+    for (int i = 0; i < count; ++i) {
+        x[i] = (int(rng() % 65536) - 32768) / 32769.0f;
+        if (i % 59 == 0) x[i] = -0.0f;
+        if (i % 127 == 0) x[i] *= 0x1p-19f;
+    }
+    for (int j = 0; j < dim / 2; ++j) freq[j] = std::pow(10000.0f, -(j % 32) / 32.0f);
+    float *p = upload(x), *q = upload(x), *fr = upload(freq);
+    uint16_t* h = upload(out);
+    bool match = true;
+    for (int rd : {32, 64, 128, 256, 512}) {
+        for (int pos : {0, 511, 65536}) {
+            Finish f;
+            f.vpp = heads;
+            f.freqs = fr;
+            f.rd = rd;
+            f.pos = pos;
+            check(cudaMemcpy(p, x.data(), count * 4, cudaMemcpyHostToDevice));
+            check(cudaMemcpy(q, x.data(), count * 4, cudaMemcpyHostToDevice));
+            finish(p, rows, dim, dim, f, nullptr);
+            finish(q + dim - rd, rows, rd, dim, f, nullptr);
+            check(cudaMemcpy(a.data(), p, count * 4, cudaMemcpyDeviceToHost));
+            check(cudaMemcpy(b.data(), q, count * 4, cudaMemcpyDeviceToHost));
+            if (std::memcmp(a.data(), b.data(), count * 4)) match = false;
+            f.inverse = 1;
+            f.quant = 1;
+            finish(p, rows, dim, dim, f, nullptr);
+            finish_prompt_f16(q, rows, f, h, nullptr);
+            check(cudaMemcpy(a.data(), p, count * 4, cudaMemcpyDeviceToHost));
+            check(cudaMemcpy(out.data(), h, count * 2, cudaMemcpyDeviceToHost));
+            for (int i = 0; i < count; ++i)
+                if (out[i] != __half_as_ushort(__float2half_rn(a[i]))) match = false;
+            if (!match) {
+                std::fprintf(stderr, "RoPE differs for rd=%d at pos=%d\n", rd, pos);
+                break;
+            }
+        }
+        if (!match) break;
+    }
+    for (auto ptr : {p, q, fr}) check(cudaFree(ptr));
+    check(cudaFree(h));
+    return match;
+}
+
 // One light expert, two partial tiles and two full tiles. Compare the intermediate F16 rows as well.
 bool experts(int type, int bytes) {
     using namespace strata::ds4::gguf::iq;
@@ -197,7 +334,7 @@ int main() {
     if (cudaGetDeviceCount(&count) != cudaSuccess || !count) return 77;
     for (int d = 0; d < count; ++d) {
         check(cudaSetDevice(d));
-        if (!router() || !indexer() || !attention()) {
+        if (!router() || !indexer() || !attention() || !prompt_attention() || !prompt_finish()) {
             std::fprintf(stderr, "CUDA%d: router, indexer or packed attention differs\n", d);
             return 1;
         }
