@@ -1,0 +1,15 @@
+{
+  "prefill_chunk": 4096,
+  "env": {
+    "DS4_COPY_PIN": "1",
+    "DS4_SPEC_WASTE": "0.4"
+  },
+  "first": {
+    "DS4_ENGRAM_THREADS": "24",
+    "DS4_STAGE_REMOTE_EG": "3"
+  },
+  "last": {
+    "DS4_DSPARK_HOT_EXP": "37",
+    "DS4_DSPARK_SAMPLE": "1"
+  }
+}
