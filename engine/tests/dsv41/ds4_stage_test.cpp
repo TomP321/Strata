@@ -36,6 +36,22 @@ bool placement() {
     StageLink::rebalance(v, 4, 2, 2);
     if (v[0].count != 10 || v[1].count != 13) return false;
 
+    // At 32 slots the spare and 17 overlays leave only 14 recent slots.
+    if (RecentSlots::capacity(32, 17, 28, 2) != 14 || RecentSlots::capacity(32, 0, 28, 2) != 15 ||
+        RecentSlots::capacity(18, 17, 28, 2) != 0) return false;
+    v = {{32, 17, 5, 1, std::vector<uint32_t>(64, 1)}, {40, 2, 5, 1, std::vector<uint32_t>(64, 1)},
+         {40, 2, 5, 1, std::vector<uint32_t>(64, 1)}};
+    v[0].hits[0] = 2000;
+    v[1].hits[0] = 1000;
+    StageLink::rebalance(v, 4, 15, 2);
+    if (v[0].count != 32 || v[1].count != 36 || v[2].count != 44) return false;
+
+    // Fill and landing in flight. The third slot was adopted in this tick.
+    if (RecentSlots::victim({-1, 1, 2}, {3, -1, -1}, {-1, 4, -1}, {0, 1, 7}, 7) != -1 ||
+        RecentSlots::victim({-1, 1, 2}, {3, -1, -1}, {-1, 4, -1}, {0, 1, 7}, 8) != 2 ||
+        RecentSlots::victim({2, -1}, {-1, -1}, {-1, -1}, {1, 3}, 7) != 1 ||
+        RecentSlots::victim({2, 3}, {-1, -1}, {-1, -1}, {3, 1}, 7) != 1) return false;
+
     // A greedy choice can waste a byte. Never trade away total profile coverage.
     v = {{9, 0, 0, 3, std::vector<uint32_t>(16, 1)}, {8, 0, 0, 2, std::vector<uint32_t>(20, 1)}};
     StageLink::rebalance(v, 4, 2, 2);

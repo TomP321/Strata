@@ -18,6 +18,24 @@
 
 namespace strata::ds4 {
 
+// Keep the spare and all fixed overlay experts outside the recent slots.
+int RecentSlots::capacity(int slots, int fixed, int requested, int divisor) {
+    if (slots < 8 || requested <= 0 || divisor < 1) return 0;
+    return std::max(0, std::min({requested, (slots - 1) / divisor, slots - 1 - fixed}));
+}
+
+int RecentSlots::victim(const std::vector<int>& resident, const std::vector<int>& fill, const std::vector<int>& land,
+                        const std::vector<unsigned>& stamp, unsigned now) {
+    int v = -1;
+    for (size_t i = 0; i < resident.size(); ++i) {
+        if (fill[i] >= 0 || land[i] >= 0) continue;
+        if (resident[i] < 0) return (int) i;
+        // A just-adopted slot already has a write in this unordered table batch.
+        if (stamp[i] != now && (v < 0 || stamp[i] < stamp[v])) v = (int) i;
+    }
+    return v;
+}
+
 // Pool only movable permanent slots. Each extra one earns the marginal
 // fraction of layer hits per byte. Keep the spare, recent and tail sizes.
 void StageLink::rebalance(std::vector<StageSlots>& layers, int radius, int recent, int divisor) {

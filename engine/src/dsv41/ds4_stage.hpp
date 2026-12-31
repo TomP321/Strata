@@ -49,6 +49,12 @@ struct StageSlots {
     std::vector<uint32_t> hits;
 };
 
+struct RecentSlots {
+    static int capacity(int slots, int fixed, int requested, int divisor);
+    static int victim(const std::vector<int>& resident, const std::vector<int>& fill, const std::vector<int>& land,
+                      const std::vector<unsigned>& stamp, unsigned now);
+};
+
 // Small, infrequent expert groups can run on the CPU while the cards
 // fetch the other weights. Cap both rows per group and total CPU work.
 struct StagePrompt {

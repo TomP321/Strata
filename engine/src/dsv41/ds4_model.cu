@@ -7080,9 +7080,8 @@ struct Model::Impl {
             // a layer with experts on both sides keeps one VRAM slot free for the cache's swaps
             l.n_slots = std::min(l.n_vram, l.n_exp);
             if (o.expert_cache && l.n_slots >= 2 && l.n_slots < l.n_exp) {   // (every expert fits: nothing to swap)
-                const int r = recent_n > 0 && !l.mtp && l.n_slots >= 8
-                              ? std::min(recent_n, std::max(0, (l.n_slots - 1) / divisor))
-                              : 0;
+                const int fixed = stages.paired() ? l.mix.count : 0;
+                const int r = l.mtp ? 0 : RecentSlots::capacity(l.n_slots, fixed, recent_n, divisor);
                 l.n_vram = l.n_slots - 1 - r;   // (the recent slots: [n_vram, n_vram + r), from the profile's coldest)
                 l.spare_vram = l.n_slots - 1;
                 l.rc_base = l.n_vram;
@@ -11277,14 +11276,7 @@ struct Model::Impl {
                 bool filling = false;
                 for (int i = 0; i < l.rc_n; ++i) filling = filling || l.rc_fill[(size_t) i] == e;
                 if (filling) continue;
-                int v = -1;   // an empty slot, else the least recently used one not filling
-                for (int i = 0; i < l.rc_n && v < 0; ++i)
-                    if (l.rc_fill[(size_t) i] < 0 && l.rc_land[(size_t) i] < 0 && l.rc_exp[(size_t) i] < 0) v = i;
-                if (v < 0)
-                    for (int i = 0; i < l.rc_n; ++i)
-                        if (l.rc_fill[(size_t) i] < 0 && l.rc_land[(size_t) i] < 0 &&
-                            (v < 0 || l.rc_stamp[(size_t) i] < l.rc_stamp[(size_t) v]))
-                            v = i;
+                const int v = RecentSlots::victim(l.rc_exp, l.rc_fill, l.rc_land, l.rc_stamp, now);
                 if (v < 0) break;
                 if (l.rc_exp[(size_t) v] >= 0) {   // (out: its table entry, before the next window)
                     const int old = l.rc_exp[(size_t) v];
