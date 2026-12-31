@@ -11179,31 +11179,32 @@ struct Model::Impl {
     // before a run of chunks borrows the tail (borrow_begin): the recent slots lie in it, so no fill may still be
     // writing there - every one waited for, then the fills done and the window's landings mapped (no new fills): the
     // run's buffers then cover only mapped experts, which borrow_end reads back like any other VRAM one
-    // At most kRcDrainMs: a stalled copy must not hang the prompt, so past it the prompt goes on as in v1.1.27 (no wait,
-    // nothing mapped now: the next tick maps what landed).  The wait itself makes no GPU call.
+    // A failed fill can have a partial copy still on its stream even
+    // after leaving rc_pending. Never lend the tail to another writer
+    // until the host queue and every copy stream have both drained.
     static constexpr double kRcDrainMs = 5000.0;
-    // the recent slots in use (set up at the load while the one-GPU path was on - one_gpu_plan may turn that path off
-    // after its timing, and the slots and their fills stay): they lie in the tail a run of chunks or a picture borrows.
-    // A fill done but not yet mapped, or still to be issued, left there by a lend landed in the buffers or under them,
-    // and the tick after the hand-back mapped its expert over what the run wrote: the decode read garbage (NaN routing,
-    // then an illegal memory access) - a 32K prompt on one GPU after a few shorter ones (Project Maya v1.1.45)
-    bool rc_in_tail() const { return recent_n > 0 && !rc_cs.empty(); }
-    void rc_drain() {
-        if (recent_n <= 0 || rc_cs.empty()) return;
+    bool rc_drain(std::string& err) {
+        if (recent_n <= 0 || rc_cs.empty()) return true;
         const double t0 = now_ms();
-        while (rc_pending.load() > 0) {
+        for (;;) {
+            bool idle = rc_pending.load() == 0;
+            for (size_t di = 0; idle && di < rc_cs.size(); ++di) {
+                CK(cudaSetDevice(devs[di].id));
+                const auto status = cudaStreamQuery(rc_cs[di]);
+                if (status == cudaErrorNotReady) idle = false;
+                else CK(status);
+            }
+            if (idle) break;
             if (quit.load() || now_ms() - t0 > kRcDrainMs) {
-                static std::atomic<bool> said{false};
-                if (!quit.load() && !said.exchange(true))
-                    std::fprintf(stderr, "ds4: recent slots: %d fills still running %.0f ms before a prompt - the prompt goes "
-                                         "on without waiting for them\n", rc_pending.load(), now_ms() - t0);
-                return;
+                err = "recent expert copies still active, cannot lend the tail";
+                return false;
             }
             std::this_thread::sleep_for(std::chrono::microseconds(100));
         }
         tick_begin();
         rc_tick(false);
         tick_flush();
+        return true;
     }
     void rc_tick(bool start_fills = true) {
         if (recent_n <= 0) return;
@@ -15258,11 +15259,15 @@ struct Model::Impl {
     // the tail region (zeroed, as their own room was), and of every layer the slots under them out of the run's VRAM
     // set (pv_n: their experts stream in as the CPU lane's do)
     bool borrow_begin(int C, std::string& err) {
-        bool any = false;
-        for (const auto& cp : chunks) any = any || (cp != nullptr && cp->borrow);
+        bool any = false, tail = false;
+        for (const auto& cp : chunks) {
+            if (!cp || !cp->borrow) continue;
+            any = true;
+            if (!cp->prompt || C > cp->prompt_rows) tail = true;
+        }
         if (!any) return true;
         cache_drain();
-        if (ln_one || ln_land || rc_in_tail()) rc_drain();   // (none of them: v1.1.27's path, no wait)
+        if (tail && !rc_drain(err)) return false;
         for (size_t di = 0; di < chunks.size(); ++di) {
             if (chunks[di] == nullptr || !chunks[di]->borrow) continue;
             Dev& d = devs[di];
@@ -15333,7 +15338,7 @@ struct Model::Impl {
             return false;
         }
         cache_drain();
-        if (ln_one || ln_land || rc_in_tail()) rc_drain();
+        if (!rc_drain(err)) return false;
         cudaSetDevice(d.id);
         CK(cudaStreamSynchronize(d.st));
         const size_t b0 = (d.tail_bytes - bytes) & ~(size_t) 255;
@@ -15449,9 +15454,17 @@ struct Model::Impl {
             bytes += l.blob;
             if (!bad[i] && !rf_stage.empty()) continue;
             ++n_bad;   // (to the CPU lane: the file has it)
+            const int recent = l.slot[(size_t) e] - l.rc_base;
+            if (recent >= 0 && recent < l.rc_n) {
+                // Invalidate both directions before this expert can be
+                // promoted again. Recent entries do not count in n_vram.
+                l.rc_exp[(size_t) recent] = -1;
+                l.rc_stamp[(size_t) recent] = 0;
+            } else {
+                --l.n_vram;
+            }
             l.slot[(size_t) e] = -1;
             l.host[(size_t) e] = (uint8_t*) mx_mat(l, e, 0);
-            --l.n_vram;
             const unsigned long long zero = 0;
             cudaSetDevice(devs[(size_t) l.dev].id);
             cudaMemcpy(l.vram_tab + e, &zero, 8, cudaMemcpyHostToDevice);
