@@ -406,6 +406,8 @@ void test_expert_overlay(const fs::path& tmp) {
     DirectPackData out = base;
     std::string err;
     CHECK(load_expert_overlay(good.string(), out, err), "load_expert_overlay failed: %s", err.c_str());
+    out = base;
+    CHECK(load_expert_overlay(good.string(), out, err, true), "overlay read-ahead failed: %s", err.c_str());
     CHECK(out.files.size() == 2 && out.overrides.size() == 1, "wrong expert count");
     CHECK(out.tensors.at(up).file == 1 && out.tensors.at(up).bytes == bytes[1], "shared matrix missing");
     CHECK(out.tensors.at(down).file == 0, "routed base matrix changed");
@@ -421,6 +423,15 @@ void test_expert_overlay(const fs::path& tmp) {
     fs::rename(good, bad);
     CHECK(!load_expert_overlay(bad.string(), out, err) && err.find("SHA-256 mismatch") != std::string::npos,
           "accepted an overlay under the wrong digest");
+    // The last byte is beyond the initial read-ahead window.
+    w.tens.back().data.back() = 1;
+    CHECK(w.write(good), "failed to change the last overlay byte");
+    for (bool prefetch : {false, true}) {
+        err.clear();
+        CHECK(!load_expert_overlay(good.string(), out, err, prefetch) && err.find("SHA-256 mismatch") != std::string::npos,
+              "accepted a modified last byte with read-ahead %d", prefetch);
+    }
+    w.tens.back().data.back() = 0;
     w.tens.back().name = "blk.0.expert.323.down.weight";
     CHECK(w.write(bad), "failed to write incomplete expert overlay");
     CHECK(!load_expert_overlay(bad.string(), out, err) && err.find("incomplete expert") != std::string::npos,

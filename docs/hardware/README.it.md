@@ -53,9 +53,10 @@ Prima dell’avvio puoi controllare le dimensioni dei file e le impostazioni con
 Dopo il caricamento cerca in `terminal/.state/server.log` la divisione dei layer e la riga che termina
 con `40 shared, 398 routed`.
 
-## Passaggio a uno Xeon
+## Avvio a freddo su uno Xeon
 
-Per la prossima macchina prevediamo **un solo Xeon E5-2680 v4**, 128 GB di DDR4-2133 e le stesse due
-schede. Su questa macchina non abbiamo ancora misure. La [guida allo Xeon](../XEON_E5_2680_V4.md)
-spiega come controllare i canali di memoria e i collegamenti PCIe prima di variare il numero di thread.
-Il modello e la mappa degli esperti restano gli stessi.
+Abbiamo [misurato l’avvio completo](../optimizations/README.it.md#come-carichiamo-gli-esperti-allavvio)
+anche su **un solo Xeon E5-2680 v4** con 4 × 32 GiB di DDR4-2133, un nodo NUMA e due RTX 4060 Ti
+da 16 GiB ciascuna. I nove file erano su un SSD NVMe PNY CS1030 da 500 GB (PCIe 3.0 ×4, ext4).
+Abbiamo usato Ubuntu 26.04.1 LTS, driver 580.196.11 e CUDA Toolkit 13.0.88.
+La [guida allo Xeon](../XEON_E5_2680_V4.md) descrive i canali di memoria, i collegamenti PCIe e i thread della CPU.

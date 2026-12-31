@@ -1,6 +1,7 @@
 // Strata cleanroom Direct-GGUF + Safetensors loader for strata-dsv41 (DeepSeek-V4.1-Flash-1214).
 // Zero ggml dependency: parses GGUF v3 headers and safetensors JSON headers directly.
 #include "ds4_direct_gguf.hpp"
+#include "ds4_os.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -1276,7 +1277,7 @@ bool ds4_is_abs_path(const std::string& p) {
 
 // The file name also enters the session identity. Check the directory and every byte before
 // registering any replacement. A partial set of three matrices must never silently use base weights.
-bool load_expert_overlay(const std::string& path, DirectPackData& out, std::string& err) {
+bool load_expert_overlay(const std::string& path, DirectPackData& out, std::string& err, bool prefetch) {
     auto reject = [&](const std::string& msg) { err = path + ": " + msg; return false; };
 #ifndef STRATA_EXPERT_SHA256
     return reject("expert overlays need a build with OpenSSL");
@@ -1288,8 +1289,15 @@ bool load_expert_overlay(const std::string& path, DirectPackData& out, std::stri
     EVP_MD_CTX* ctx = EVP_MD_CTX_new();
     bool ok = ctx && EVP_DigestInit_ex(ctx, EVP_sha256(), nullptr) == 1;
     std::vector<char> buf(1 << 20);
-    while (ok && input.read(buf.data(), (std::streamsize) buf.size()).gcount() > 0)
+    // The hints are optional. The same stream still supplies every byte.
+    const auto fd = prefetch ? os::open_ro(path) : os::kBadFd;
+    os::ReadAhead ahead{fd, 0, fd != os::kBadFd ? os::file_size(fd) : 0};
+    for (uint64_t pos = 0; ok; pos += buf.size()) {
+        ahead.advance(pos);
+        if (!input.read(buf.data(), (std::streamsize) buf.size()).gcount()) break;
         ok = EVP_DigestUpdate(ctx, buf.data(), (size_t) input.gcount()) == 1;
+    }
+    os::close_fd(fd);
     unsigned char hash[EVP_MAX_MD_SIZE];
     unsigned len = 0;
     ok = ok && input.eof() && !input.bad() && EVP_DigestFinal_ex(ctx, hash, &len) == 1 && len == 32;
@@ -1424,7 +1432,7 @@ bool load_direct_gguf(const DirectLoadRequest& req, DirectPackData& out, std::st
             err = "expert overlays require the OrcaRouter Mix-128G backbone and its Engram tables";
             return false;
         }
-        if (!load_expert_overlay(req.expert_overlay, out, err)) return false;
+        if (!load_expert_overlay(req.expert_overlay, out, err, req.prefetch_overlay)) return false;
     }
 
     // Track if Engram embed weight already came from the model shards

@@ -77,6 +77,38 @@ layer with at least eight slots can use up to 28 for recent copies, capped at ha
 reserving a spare. An expert qualifies after two uses in eight steps. Each layer can start two copies per step.
 For each DSpark block we keep eight experts and one spare on the first card.
 
+### Loading expert weights at startup
+
+The gate, up and down matrices of one expert can be far apart in a GGUF file. On a single Linux
+machine with one NUMA copy group, eight threads load the experts for the GPUs and then for the CPU.
+For the CPU copies, Strata assigns the RAM slots first and reads the matrices in file order.
+The weights and their positions in memory stay the same.
+
+The [reader](../../engine/src/dsv41/ds4_os.hpp) uses the page cache for a matrix already in RAM
+and tries `O_DIRECT` for the others. If the file system lacks direct I/O or a read fails, it
+uses the buffered descriptor.
+
+With the single-node recipe, Strata asks Linux to read 32 MiB ahead in 128 KiB ranges while it
+[checks the selected weights](../../engine/src/dsv41/ds4_direct_gguf.cpp) and loads the dense
+tensors and token embeddings. It still checks the SHA-256 digest of the entire file before
+applying any replacement. Set `DS4_COPY_DIRECT=0` to turn off these hints and restore the
+previous order and twelve readers. Combined mode and copies split across two NUMA nodes keep
+their existing paths.
+
+We timed the single-machine service on the [Xeon with a PNY CS1030](../hardware/README.md#cold-starts-on-one-xeon).
+Before each start, `fincore` reported zero cached pages across the nine model files. The engine
+copied 14,279 CPU experts (104.9 GB) into RAM. Total time runs from starting the service until
+`/health` returned `loaded: true`, including the copy and warm-up.
+
+| Cold start | Copy into RAM | Total time |
+| --- | ---: | ---: |
+| Previous order, buffered reads | 426.7 s | 482.77 s |
+| File order, first run | 68.1 s | 110.15 s |
+| File order, second run | 84.2 s | 125.13 s |
+
+Both runs in file order read 127.25 GB from the drive. The difference in startup time was
+mostly in the RAM copy. These timings depend on the drive and exclude prompt processing and generation.
+
 ## Starting CPU work earlier
 
 During decode and short verification windows, Strata can route before preparing the final combination of expert
@@ -253,6 +285,8 @@ Each rewritten path has its own check.
 | Output head | 9,308,160 outputs bit for bit on each GPU |
 | Reversed head layout | All 542,976,000 bytes recovered |
 | [Sharing batches between cards](../../engine/tests/dsv41/ds4_flow_test.cpp) | 3,048,296 splits and 16 RAM copy tests |
+| [Reading expert matrices on Linux](../../engine/tests/dsv41/ds4_flow_test.cpp) | Unaligned offsets, short reads, cache hits and buffered fallback |
+| [Checking the selected weights](../../engine/tests/dsv41/ds4_q10_test.cpp) | A change to the last byte is rejected with and without read-ahead |
 | [Prefill kernels](../../engine/tests/dsv41/ds4_prefill_test.cu) | Router, index scores, attention, six IQ formats and expert sums on each GPU |
 
 The IQ1_S check used real weights, one expert per layer and groups of 1 through 6.

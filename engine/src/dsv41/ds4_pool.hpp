@@ -239,14 +239,7 @@ private:
                 copy(j.dst, j.mem, (size_t) j.len);
                 ok = true;
             } else if (j.exact) {
-                // unbuffered through a bounce buffer (the disk reads aligned spans), then the bytes to where they belong
-                thread_local std::vector<uint8_t> bounce;
-                const uint64_t span = os::direct_span(j.off, j.len);
-                if (bounce.size() < span + os::kDirectAlign) bounce.resize((size_t) span + 2 * os::kDirectAlign);
-                uint8_t* bp = (uint8_t*) (((uintptr_t) bounce.data() + os::kDirectAlign - 1) & ~(uintptr_t) (os::kDirectAlign - 1));
-                if (j.dfd != os::kBadFd && !(j.map != nullptr && os::resident(j.map, (size_t) j.len)) &&
-                    os::pread_direct(j.dfd, bp, j.len, j.off)) {
-                    std::memcpy(j.dst, bp + lead, (size_t) j.len);
+                if (os::try_direct_copy(j.dfd, j.dst, j.len, j.off, j.map)) {
                     ok = true;
                     direct_.fetch_add(j.len, std::memory_order_relaxed);
                 } else if (os::pread_par(j.fd, j.dst, j.len, j.off)) {

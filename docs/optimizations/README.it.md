@@ -85,6 +85,40 @@ che restano dopo averne riservato uno di scorta. L'esperto deve essere usato due
 Ogni layer può avviare due copie per passo. Per ciascun blocco di DSpark teniamo otto esperti e un posto
 di scorta sulla prima scheda.
 
+### Come carichiamo gli esperti all’avvio
+
+Le matrici gate, up e down di uno stesso esperto possono essere lontane tra loro nel file GGUF.
+Su una sola macchina Linux con un unico gruppo di copia NUMA, otto thread caricano gli esperti
+destinati alle GPU e poi quelli della CPU. Per le copie della CPU, Strata assegna prima i posti
+in RAM e legge le matrici nell’ordine in cui compaiono nei file. I pesi e la loro posizione in
+memoria restano gli stessi.
+
+Il [lettore](../../engine/src/dsv41/ds4_os.hpp) usa la cache del sistema per le matrici già in RAM
+e prova a leggere le altre con `O_DIRECT`. Se il file system non supporta la lettura diretta o
+se la lettura fallisce, Strata usa il percorso ordinario.
+
+Nella configurazione a un nodo NUMA, Strata chiede a Linux di leggere in anticipo 32 MiB in blocchi
+da 128 KiB durante la [verifica dei pesi selezionati](../../engine/src/dsv41/ds4_direct_gguf.cpp)
+e il caricamento dei tensori densi e degli embedding dei token. Prima di applicare qualsiasi
+sostituzione controlla lo SHA-256 dell’intero file. Con `DS4_COPY_DIRECT=0` si disattiva la lettura
+anticipata e si ripristinano l’ordine precedente e i dodici lettori. La modalità combinata e la
+copia suddivisa tra due nodi NUMA mantengono il comportamento precedente.
+
+Abbiamo misurato l’avvio su una sola macchina, lo [Xeon con SSD PNY CS1030](../hardware/README.it.md#avvio-a-freddo-su-uno-xeon).
+Prima di ogni avvio, `fincore` ha riportato zero pagine in cache per tutti e nove i file del modello.
+Il motore ha copiato in RAM 14.279 esperti della CPU (104,9 GB). Il tempo totale va dall’avvio del
+servizio alla risposta `loaded: true` di `/health` e comprende la copia e la preparazione del prefill.
+
+| Avvio a freddo | Copia in RAM | Tempo totale |
+| --- | ---: | ---: |
+| Ordine precedente, letture ordinarie | 426,7 s | 482,77 s |
+| Ordine dei file, prima prova | 68,1 s | 110,15 s |
+| Ordine dei file, seconda prova | 84,2 s | 125,13 s |
+
+Nelle due prove in ordine di file il disco ha letto 127,25 GB per avvio. Quasi tutta la differenza
+di tempo tra le due prove è nella copia in RAM. I tempi dipendono dal disco ed escludono
+l’elaborazione del prompt e la generazione della risposta.
+
 ## Come far partire prima la CPU
 
 Durante il decode e nelle finestre di verifica brevi, Strata può eseguire il routing prima di preparare la
@@ -271,6 +305,8 @@ Ogni percorso riscritto ha una verifica dedicata.
 | Proiezione finale | 9.308.160 output bit per bit su ciascuna GPU |
 | Inversione del layout della proiezione | Recuperati tutti i 542.976.000 byte |
 | [Lavoro condiviso tra le schede](../../engine/tests/dsv41/ds4_flow_test.cpp) | 3.048.296 suddivisioni e 16 prove di copia dalla RAM |
+| [Lettura delle matrici su Linux](../../engine/tests/dsv41/ds4_flow_test.cpp) | Offset non allineati, letture incomplete, matrici in cache e ritorno alla lettura ordinaria |
+| [Verifica dei pesi selezionati](../../engine/tests/dsv41/ds4_q10_test.cpp) | Una modifica all’ultimo byte viene rifiutata con e senza lettura anticipata |
 | [Kernel di prefill](../../engine/tests/dsv41/ds4_prefill_test.cu) | Router, punteggi degli indici, attenzione, sei formati IQ e somme degli esperti su ciascuna GPU |
 
 Per la verifica di IQ1_S abbiamo usato pesi reali, un esperto per layer e gruppi da 1 a 6.

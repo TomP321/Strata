@@ -784,6 +784,21 @@ inline void advise(fd_t f, uint64_t off, uint64_t n, bool need) {
 #endif
 }
 
+// The verifier and dense tensors are read sequentially. A large WILLNEED
+// can stop after the first 128 KiB. Queue small ranges up to one window
+// ahead of the reader, without allocating a second copy of the tensor.
+struct ReadAhead {
+    static constexpr uint64_t window = 32 << 20, step = 128 << 10;
+    fd_t fd = kBadFd;
+    uint64_t off = 0, bytes = 0, hinted = 0;
+    void advance(uint64_t consumed) {
+        if (fd == kBadFd || consumed >= bytes) return;
+        const uint64_t end = consumed + std::min(window, bytes - consumed);
+        for (; hinted < end; hinted += step)
+            advise(fd, off + hinted, std::min(step, bytes - hinted), true);
+    }
+};
+
 /// Ranges of a file's mapping about to be read: the OS reads them in now, with large requests side by side, instead of
 /// a page fault at a time later (Windows: PrefetchVirtualMemory - cold expert-sized pieces came in 5x faster on an NVMe;
 /// Linux: madvise WILLNEED, the kernel's read-ahead of the whole range).  Best effort: a failure changes nothing.
@@ -821,6 +836,20 @@ inline bool resident(const void* p, size_t n) {
         if ((v[i] & 1) == 0) return false;
     return true;
 #endif
+}
+
+// A direct read needs whole pages on both sides. A cached matrix is better
+// served by the regular descriptor. Return false for either a cache hit or
+// a failed read so the caller can use its ordinary buffered path.
+inline bool try_direct_copy(fd_t fd, void* dst, uint64_t n, uint64_t off, const void* mapped = nullptr) {
+    if (fd == kBadFd || !n || (mapped && resident(mapped, (size_t) n))) return false;
+    thread_local std::vector<uint8_t> bounce;
+    const uint64_t span = direct_span(off, n);
+    if (bounce.size() < span + kDirectAlign) bounce.resize((size_t) span + kDirectAlign);
+    auto* p = (uint8_t*) (((uintptr_t) bounce.data() + kDirectAlign - 1) & ~(uintptr_t) (kDirectAlign - 1));
+    if (!pread_direct(fd, p, n, off)) return false;
+    std::memcpy(dst, p + off % kDirectAlign, (size_t) n);
+    return true;
 }
 
 /// Whether a range of a file's mapping looks resident, so that prefetch() would only cost CPU time (it walks every page:

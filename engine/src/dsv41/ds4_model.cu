@@ -492,9 +492,12 @@ struct Pack {
             }
         return true;
     }
-    bool load_direct(const Options& opt, std::string& err) {
+    bool prefetch_weights = false;
+    bool load_direct(const Options& opt, bool prefetch, std::string& err) {
+        prefetch_weights = prefetch;
         DirectLoadRequest req;
         req.model_path = opt.model;
+        req.prefetch_overlay = prefetch;
         if (const char* path = std::getenv("DS4_EXPERT_OVERLAY")) req.expert_overlay = path;
         req.engram_path = opt.engram;
         req.engram_meta_path = opt.engram_meta;
@@ -637,22 +640,28 @@ struct Pack {
         return it == t.end() ? nullptr : &it->second;
     }
     bool direct_reads = false;   // (after drop_views: the reads go unbuffered, the cached ones are what the slow path is)
-    bool read_at(int file, uint64_t off, uint64_t n, void* dst) const {   // (any thread; side by side where pfds is)
-        if (direct_reads && (size_t) file < dfds.size() && dfds[(size_t) file] != os::kBadFd) {
-            thread_local std::vector<uint8_t> bounce;
-            const uint64_t span = os::direct_span(off, n);
-            if (bounce.size() < span + 2 * os::kDirectAlign) bounce.resize((size_t) span + 2 * os::kDirectAlign);
-            uint8_t* bp = (uint8_t*) (((uintptr_t) bounce.data() + os::kDirectAlign - 1) & ~(uintptr_t) (os::kDirectAlign - 1));
-            if (os::pread_direct(dfds[(size_t) file], bp, n, off)) {
-                std::memcpy(dst, bp + off % os::kDirectAlign, (size_t) n);
-                return true;
-            }
-        }
+    bool read_at(int file, uint64_t off, uint64_t n, void* dst, bool direct_if_cold = false) const {
+        if ((direct_reads || direct_if_cold) && (size_t) file < dfds.size() &&
+            os::try_direct_copy(dfds[(size_t) file], dst, n, off, direct_reads ? nullptr : at(file, off)))
+            return true;
         if ((size_t) file < pfds.size() && pfds[(size_t) file] != os::kBadFd)
             return os::pread_par(pfds[(size_t) file], dst, n, off);
         return os::pread_full(fds[(size_t) file], dst, n, off);
     }
-    bool read(const Tensor& x, void* dst) const { return read_at(x.file, x.off, x.bytes, dst); }
+    os::ReadAhead read_ahead(const Tensor& x) const {
+        if (!prefetch_weights || direct_reads || x.bytes < os::ReadAhead::step || (size_t) x.file >= fds.size()) return {};
+        return {fds[(size_t) x.file], x.off, x.bytes};
+    }
+    bool read(const Tensor& x, void* dst) const {
+        auto ahead = read_ahead(x);
+        if (ahead.fd == os::kBadFd) return read_at(x.file, x.off, x.bytes, dst);
+        constexpr uint64_t block = os::ReadAhead::window / 2;
+        for (uint64_t pos = 0; pos < x.bytes; pos += block) {
+            ahead.advance(pos);
+            if (!read_at(x.file, x.off + pos, std::min(block, x.bytes - pos), (uint8_t*) dst + pos)) return false;
+        }
+        return true;
+    }
     const uint8_t* at(int file, uint64_t off) const {   // (gguf: mapped; null once the views are dropped)
         return (size_t) file < maps.size() && maps[(size_t) file].first != nullptr ? maps[(size_t) file].first + off : nullptr;
     }
@@ -3073,21 +3082,20 @@ struct Model::Impl {
     }
     // expert e (from the file) -> its blob; and member m of nm's part of a blob (gate / up rows [m n_ff / nm, ..), down
     // inputs of the same range: in each row the blocks [m n_ff / nm / 32, ..)) and back
-    bool read_mx(const Layer& l, int e, uint8_t* blob) const {   // (from its RAM-tier slot or copy when it has one)
+    // Read from the RAM tier or copy first when the expert has a slot.
+    bool read_mx(const Layer& l, int e, uint8_t* blob, bool direct_if_cold = false) const {
         if (!l.ram.empty() && l.ram[(size_t) e] >= 0) {
             if (copy_mode) ram_to_blob(l, l.ram[(size_t) e], blob);
             else std::memcpy(blob, ram_slots[(size_t) l.ram[(size_t) e]], l.blob);
             return true;
         }
-        return read_mx_file(l, e, blob);
+        return read_mx_file(l, e, blob, direct_if_cold);
     }
     // At load time the gate, up and down matrices need not follow each
     // other on disk. Keep the assigned RAM slots, read in file order.
     template <class Expert>
     std::vector<size_t> matrix_order(size_t count, Expert at) const {
-        std::vector<size_t> order;
-        if (!stages.paired()) return order;
-        order.resize(3 * count);
+        std::vector<size_t> order(3 * count);
         std::iota(order.begin(), order.end(), size_t{0});
         auto location = [&](size_t i) {
             const auto idx = at(i / 3);
@@ -3099,10 +3107,11 @@ struct Model::Impl {
         return order;
     }
 
-    bool read_mx_file(const Layer& l, int e, uint8_t* blob) const {   // (the movers: never a slot that may change)
+    // The movers always read the file. A RAM slot may change underneath them.
+    bool read_mx_file(const Layer& l, int e, uint8_t* blob, bool direct_if_cold = false) const {
         for (int r = 0; r < 3; ++r)
             if (!pk.read_at(l.mx_file[r], l.mx_off[r] + (uint64_t) e * l.mx_stride[r], mx_part_bytes(l, r),
-                            blob + l.lay.trellis[r]))
+                            blob + l.lay.trellis[r], direct_if_cold))
                 return false;
         return true;
     }
@@ -3247,7 +3256,10 @@ struct Model::Impl {
         }
         const double t0 = now_ms();
         if (!o.model.empty()) {
-            if (!pk.load_direct(o, err)) return false;
+            // The terminal sets the copy group count before we have the model geometry.
+            const bool ahead = !stages.paired() && o.mmap_experts == 0 && env_f("DS4_COPY_NUMA", 0) == 1 &&
+                               env_tri("DS4_COPY_DIRECT") != 0;
+            if (!pk.load_direct(o, ahead, err)) return false;
         } else {
             if (!pk.load(o.pack, err)) return false;
         }
@@ -4041,9 +4053,11 @@ struct Model::Impl {
                 return false;
             }
             if (!halloc(embed_pinned, nv, err)) return false;
+            auto ahead = pk.read_ahead(*t);
             if (qrow) {   // (Strata quant decode of each row, rounded to BF16 as the Q8_0 path rounds)
                 std::vector<uint8_t> row(erb);
                 for (size_t r = 0; r < (size_t) g.vocab; ++r) {
+                    ahead.advance(r * erb);
                     if (!pk.read_at(t->file, t->off + r * erb, erb, row.data())) {
                         err = "embed.weight: read failed";
                         return false;
@@ -4056,6 +4070,7 @@ struct Model::Impl {
             } else if (q8) {   // (a GGUF's: each value rounded to BF16, a row at a time)
                 std::vector<uint8_t> row((size_t) g.dim / 32 * gg::kQ8Bytes);
                 for (size_t r = 0; r < (size_t) g.vocab; ++r) {
+                    ahead.advance(r * row.size());
                     if (!pk.read_at(t->file, t->off + r * row.size(), row.size(), row.data())) {
                         err = "embed.weight: read failed";
                         return false;
@@ -7233,6 +7248,28 @@ struct Model::Impl {
         return true;
     }
 
+    struct ExpertLoad {
+        int parts = 1;
+        bool direct = false;
+        int readers() const { return direct ? 8 : 12; }
+    };
+
+    ExpertLoad expert_load() const {
+        ExpertLoad plan;
+        // Each NUMA part takes whole rows. Only split matrices if both dimensions allow it.
+        int n = cores.size() > 1 ? 2 : 1;
+        if (const char* v = std::getenv("DS4_COPY_NUMA")) n = std::atoi(v) >= 2 ? 2 : 1;
+        if (g.ff % n == 0 && g.dim % n == 0) plan.parts = n;
+#if defined(__linux__)
+        // Copy whole matrices without filling the page cache a second time. Two hosts
+        // keep the pages between starts and can register them in place.
+        plan.direct = !stages.paired() && pk.gguf && (o.mmap_experts == 0 || auto_copy_all) &&
+                      plan.parts == 1 && env_tri("DS4_COPY_DIRECT") != 0 &&
+                      std::any_of(pk.dfds.begin(), pk.dfds.end(), [](os::fd_t f) { return f != os::kBadFd; });
+#endif
+        return plan;
+    }
+
     // a GGUF's VRAM experts, in file order, by a few threads through pinned staging blobs (the CPU lane's stay in the
     // file: the mapping reads them on first use)
     bool load_experts_mx(std::vector<std::pair<int, int>>& hot, std::string& err) {
@@ -7257,9 +7294,12 @@ struct Model::Impl {
         std::mutex emu;
         std::string ferr;
         std::atomic<int64_t> done_bytes{0};
+        const ExpertLoad plan = expert_load();
+        if (plan.direct && o.verbose)
+            std::fprintf(stderr, "ds4: loading experts with %d readers, direct reads for cold matrices\n", plan.readers());
         const double t0 = now_ms();
         std::vector<std::thread> th;
-        for (int t = 0; t < 12; ++t)
+        for (int t = 0; t < plan.readers(); ++t)
             th.emplace_back([&] {
                 uint8_t *stage = nullptr, *stage2 = nullptr;
                 cudaHostAlloc((void**) &stage, maxb, cudaHostAllocPortable);
@@ -7278,9 +7318,9 @@ struct Model::Impl {
                         ok = w.expert == e;
                         for (int r = 0; ok && r < 3; ++r) {
                             const auto& mat = w.matrix[r];
-                            ok = pk.read_at(mat.file, mat.off, mat.bytes, stage + span->lay.trellis[r]);
+                            ok = pk.read_at(mat.file, mat.off, mat.bytes, stage + span->lay.trellis[r], plan.direct);
                         }
-                    } else if (ok) ok = read_mx(l, e, stage);
+                    } else if (ok) ok = read_mx(l, e, stage, plan.direct);
                     for (int m = 0; m < l.nm && ok; ++m) {   // (a group: each member its part)
                         const Layer& x = member(l, m);
                         cudaSetDevice(devs[(size_t) x.dev].id);
@@ -7295,7 +7335,7 @@ struct Model::Impl {
                         break;
                     }
                     const int64_t db = done_bytes.fetch_add((int64_t) bytes) + (int64_t) bytes;
-                    if (o.verbose && (i % 1024) == 0)
+                    if (o.verbose && i % (plan.direct ? 128 : 1024) == 0)
                         std::fprintf(stderr, "ds4: experts %zu / %zu (%.1f GB, %.2f GB/s)\n", i, jobs.size(), db / 1e9,
                                      db / 1e6 / std::max(1.0, now_ms() - t0));
                 }
@@ -7335,7 +7375,7 @@ struct Model::Impl {
         std::stable_sort(warm.begin(), warm.end(), [](const Warm& a, const Warm& b) { return a.share > b.share; });
         if (!ram_tier && !warm.empty()) {   // copied into RAM (copy_experts decides), the rest read ahead into what is left
             for (const Warm& w : warm) hot.push_back({w.layer, w.e});
-            if (!copy_experts(hot, err)) return false;
+            if (!copy_experts(hot, plan, err)) return false;
             if (copy_mode) {
                 warm.erase(std::remove_if(warm.begin(), warm.end(),
                                           [&](const Warm& w) { return L[(size_t) w.layer].ram[(size_t) w.e] >= 0; }),
@@ -7575,7 +7615,7 @@ struct Model::Impl {
     // hottest n GB (the static hybrid, for tests).  Each copy in NH parts on the NUMA nodes (DS4_COPY_NUMA=1: one), read from the files in file
     // order by a few threads, anonymous memory on huge pages (Windows: plain), not pinned (only the CPU reads it; what
     // goes to a GPU passes the pinned staging) - a layer that cannot get its memory keeps its experts in place
-    bool copy_experts(const std::vector<std::pair<int, int>>& hot, std::string& err) {
+    bool copy_experts(const std::vector<std::pair<int, int>>& hot, ExpertLoad plan, std::string& err) {
         if (o.mmap_experts > 0 || hot.empty()) return true;
         const double t0 = now_ms();
         auto spare_of = [&](const Layer& l) { return o.expert_cache && l.spare_vram >= 0 ? 1 : 0; };
@@ -7624,12 +7664,7 @@ struct Model::Impl {
                              all / 1e9, can / 1e9, kRamMargin / 1e9);
             return true;
         }
-        // NUMA parts: whole rows of each matrix, so any row count the nodes divide
-        int nh = (int) std::min<size_t>(2, std::max<size_t>(1, cores.size()));
-        if (const char* v = std::getenv("DS4_COPY_NUMA"))   // (0 / 1: one part; 2: two, even on one node - a test)
-            nh = std::atoi(v) >= 2 ? 2 : 1;
-        if (g.ff % nh != 0 || g.dim % nh != 0) nh = 1;
-        NH = nh;
+        NH = plan.parts;
         if (all <= budget && pin_expert_views(avail)) {
             for (Layer& l : L) l.ram.assign(l.n_exp, -1);
             for (const auto& h : hot) L[h.first].ram[h.second] = h.second;
@@ -7723,10 +7758,15 @@ struct Model::Impl {
         std::atomic<bool> bad{false};
         std::atomic<int64_t> done_b{0};
         const bool keep_pages = stages.paired();
-        const auto order = matrix_order(jobs.size(), [&](size_t i) { return std::make_pair(jobs[i].layer, jobs[i].e); });
+        std::vector<size_t> order;
+        if (plan.direct || keep_pages)
+            order = matrix_order(jobs.size(), [&](size_t i) { return std::make_pair(jobs[i].layer, jobs[i].e); });
         const size_t total_reads = order.empty() ? jobs.size() : order.size();
+        const size_t report_every = plan.direct ? 3 * 512 : (order.empty() ? 2048 : 6144);
+        if (plan.direct && o.verbose)
+            std::fprintf(stderr, "ds4: copying experts in file order into RAM\n");
         std::vector<std::thread> th;
-        for (int t = 0; t < 12 && !jobs.empty(); ++t)
+        for (int t = 0; t < plan.readers() && !jobs.empty(); ++t)
             th.emplace_back([&] {
                 for (size_t i; (i = ji.fetch_add(1)) < total_reads && !bad.load();) {
                     const Job& j = jobs[order.empty() ? i : order[i] / 3];
@@ -7736,7 +7776,7 @@ struct Model::Impl {
                         const size_t nb = (size_t) (mx_n(r) / NH) * mx_row_b(l, r);
                         for (int X = 0; X < NH; ++X)
                             if (!pk.read_at(l.mx_file[r], l.mx_off[r] + (uint64_t) j.e * l.mx_stride[r] + (uint64_t) X * nb, nb,
-                                            ram_part[(size_t) j.slot][(size_t) X] + cp_lay[(size_t) l.il][(size_t) r]))
+                                            ram_part[(size_t) j.slot][(size_t) X] + cp_lay[(size_t) l.il][(size_t) r], plan.direct))
                                 bad.store(true);
                         if (!keep_pages && !pk.fds.empty() && (size_t) l.mx_file[r] < pk.fds.size())
                             os::advise(pk.fds[(size_t) l.mx_file[r]], l.mx_off[r] + (uint64_t) j.e * l.mx_stride[r],
@@ -7744,7 +7784,7 @@ struct Model::Impl {
                     }
                     const int64_t bytes = (int64_t) (order.empty() ? l.blob : mx_part_bytes(l, begin));
                     const int64_t db = done_b.fetch_add(bytes) + bytes;
-                    if (o.verbose && i % (order.empty() ? 2048 : 6144) == 0)
+                    if (o.verbose && i % report_every == 0)
                         std::fprintf(stderr, "ds4: copying experts %zu / %zu (%.1f GB, %.2f GB/s)\n",
                                      order.empty() ? i : i / 3, jobs.size(), db / 1e9,
                                      db / 1e6 / std::max(1.0, now_ms() - t0));

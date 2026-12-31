@@ -50,12 +50,13 @@ struct DirectLoadRequest {
     bool load_dspark = true;
     bool load_vision = true;
     bool verbose = false;
+    bool prefetch_overlay = false;
 };
 
 /// Populate DirectPackData directly from GGUF / safetensors files (zero temp files, zero ggml).
 bool load_direct_gguf(const DirectLoadRequest& req, DirectPackData& out, std::string& err);
 
-bool load_expert_overlay(const std::string& path, DirectPackData& out, std::string& err);
+bool load_expert_overlay(const std::string& path, DirectPackData& out, std::string& err, bool prefetch = false);
 
 /// Helper: true if path looks like an absolute path on POSIX or Windows.
 bool ds4_is_abs_path(const std::string& p);

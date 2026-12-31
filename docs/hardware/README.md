@@ -51,8 +51,10 @@ df -h .
 After the server loads, check the layer split and the line ending in `40 shared, 398 routed` in
 `terminal/.state/server.log`. Run `terminal/strata check` to check the file sizes and settings before starting.
 
-## Moving to one Xeon
+## Cold starts on one Xeon
 
-The next machine has **one Xeon E5-2680 v4**, 128 GB of DDR4-2133 and the same two cards. We have
-no measurements on that machine yet. Follow the [Xeon guide](../XEON_E5_2680_V4.md) to check the memory
-channels and the slot wiring before comparing CPU worker counts. Use the same model and expert map.
+We also [timed a full startup](../optimizations/README.md#loading-expert-weights-at-startup) on
+**one Xeon E5-2680 v4** with 4 × 32 GiB of DDR4-2133, one NUMA node and two RTX 4060 Ti cards
+with 16 GiB each. The nine files were on a 500 GB PNY CS1030 NVMe drive (PCIe 3.0 ×4, ext4).
+We used Ubuntu 26.04.1 LTS, driver 580.196.11 and CUDA Toolkit 13.0.88.
+The [Xeon guide](../XEON_E5_2680_V4.md) covers memory channels, slot wiring and CPU workers.
