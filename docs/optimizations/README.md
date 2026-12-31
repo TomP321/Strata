@@ -92,8 +92,13 @@ With the single-node recipe, Strata asks Linux to read 32 MiB ahead in 128 KiB r
 [checks the selected weights](../../engine/src/dsv41/ds4_direct_gguf.cpp) and loads the dense
 tensors and token embeddings. It still checks the SHA-256 digest of the entire file before
 applying any replacement. Set `DS4_COPY_DIRECT=0` to turn off these hints and restore the
-previous order and twelve readers. Combined mode and copies split across two NUMA nodes keep
-their existing paths.
+previous order and twelve readers on one machine.
+
+In combined mode each host reads its own layers from its local drive. On a first stage with
+one NUMA copy group and `DS4_COPY_PIN=1`, the same window covers the dense weights, Engram
+scales and mapped pages before CUDA registers them. For GPU experts in the base GGUF files,
+the loader requests all three matrices together. `DS4_COPY_DIRECT=0` disables these hints.
+The server keeps its existing two-group copy path.
 
 We timed the single-machine service on the [Xeon with a PNY CS1030](../hardware/README.md#cold-starts-on-one-xeon).
 Before each start, `fincore` reported zero cached pages across the nine model files. The engine
@@ -156,6 +161,28 @@ score two index keys per thread on long contexts. The light experts still take t
 The [recipe](../../terminal/recipe/deepseek-1214.json) turns this on for the two cards. To return to
 the previous settings, set `DS4_LOCAL_PREFILL_PAIR` to `"0"` and `DS4_READERS` to `"8"` in the recipe
 and restart Strata. The engine leaves pairing off when the variable is absent.
+
+### Reading Engram rows from NVMe
+
+On Linux with one NUMA copy group, the [reader](../../engine/src/dsv41/ds4_engram_io.hpp)
+sorts batches of at least 1,024 missing MXFP8 rows by file offset during single-machine prefill.
+Each worker asks Linux for up to 32 rows and their scales ahead of the checked reads. The
+reader keeps the original row indices for repeated tokens and cache insertion. Set
+`DS4_EG_PREFETCH=0` to skip sorting and read-ahead. Decode keeps its original order.
+
+We ran the same requests on the Xeon with the PNY CS1030, starting each run with the nine
+model files cold. After the [image and resume check](../../terminal/tools/check_resume.py),
+we sent three synthetic text prompts in the order shown. All three reused zero prefix tokens
+and produced the same answers in both runs. Times cover prefill only.
+
+| Prompt | Original order | File order with read-ahead |
+|---|---:|---:|
+| 1,000 tokens, code | 42.91 s | 8.18 s |
+| 1,000 tokens, words and numbers | 42.47 s | 7.85 s |
+| 8,192 tokens, code | 162.07 s | 29.78 s |
+
+On the long prompt the two Engram layers spent 141.03 s waiting for rows in the first
+run and 8.66 s in the second. These are single runs on a drive with variable latency.
 
 ### Prefill on the two RTX 4060 Ti cards
 
@@ -241,8 +268,8 @@ previous one and the server processes an earlier block. The link packs the commo
 exponents of the floats and preserves every bit, including the sign and mantissa.
 Only new prompt tokens enter the split. With the usual buffer size, 1,000 tokens
 become two blocks of 500 and 8,192 become four of 2,048. An odd row goes to the
-earlier block. The first stage can request Engram rows from the server while both
-cards are busy. It applies the Engram gates locally.
+earlier block. The first stage requests missing Engram codes for layers 1 and 14
+from the server while both cards are busy. It applies the Engram gates locally.
 
 Experts with just a few rows can run on the CPU alongside the two local GPU batches.
 The [AVX2 path](../../engine/src/quant/x86/iq1_s_pack_avx2.cpp) prepares a copy of
@@ -262,6 +289,13 @@ while the layer's card and CPU process those six. The stages keep matching live 
 Saving a half-session to disk is disabled in this mode.
 
 During decode the server sends the known token while DSpark drafts the next ones.
+The [combined recipe](../../terminal/recipe/combined-1214.json) sets
+`DS4_STAGE_DECODE_EG=1` on the server. It reads the known token’s Engram rows
+while drafting, then sends the rows for the proposed tokens. Each host reserves
+space for the two scale tables (5.72 GiB total per host) before packing CPU experts
+when the memory budget allows. If the first stage has faster random reads, set
+`DS4_STAGE_DECODE_EG` to `"0"` in the same recipe on both hosts and restart the pair.
+
 Successive positions can then run on different cards. If a draft is rejected, the
 server finishes reading the first stage's replies and both stages restore their own
 window and compressed attention state to the last accepted position.
@@ -273,6 +307,18 @@ reply, measure the time between the first and last tokens. Divide the number
 of tokens after the first by that time. Report the wait for the first token separately.
 Long prompts move more data over the link. The decode rate depends in part on how many
 proposals the main model accepts.
+
+We timed three streamed replies with the Xeon as the first stage and the Threadripper
+as the server. Both [hosts](../hardware/README.md) had two 16 GiB RTX 4060 Ti cards.
+We sent one request at a time from the server with temperature zero and reasoning off.
+Each prompt included synthetic data, reused zero prefix tokens and generated 384 tokens.
+Time to first text includes prefill. The decode rate uses the next 383 tokens.
+
+| Request | Input tokens | First text | Decode (tokens/s) | Drafts accepted / offered |
+|---|---:|---:|---:|---:|
+| Inventory in Python | 1,001 | 2.54 s | 51.2 | 303 / 331 |
+| Graph databases in Italian | 1,000 | 2.41 s | 35.7 | 167 / 206 |
+| Circular queue in C++ | 1,001 | 2.44 s | 45.7 | 301 / 344 |
 
 ## Checking a change
 
@@ -286,6 +332,7 @@ Each rewritten path has its own check.
 | Reversed head layout | All 542,976,000 bytes recovered |
 | [Sharing batches between cards](../../engine/tests/dsv41/ds4_flow_test.cpp) | 3,048,296 splits and 16 RAM copy tests |
 | [Reading expert matrices on Linux](../../engine/tests/dsv41/ds4_flow_test.cpp) | Unaligned offsets, short reads, cache hits and buffered fallback |
+| [Reading Engram rows on Linux](../../engine/tests/dsv41/ds4_flow_test.cpp) | 2,048 shuffled rows, cached scales, short reads and invalid file indices |
 | [Checking the selected weights](../../engine/tests/dsv41/ds4_q10_test.cpp) | A change to the last byte is rejected with and without read-ahead |
 | [Prefill kernels](../../engine/tests/dsv41/ds4_prefill_test.cu) | Router, index scores, attention, six IQ formats and expert sums on each GPU |
 

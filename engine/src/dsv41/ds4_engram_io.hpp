@@ -23,6 +23,7 @@
 #include <deque>
 #include <memory>
 #include <mutex>
+#include <numeric>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -110,6 +111,7 @@ struct EgRead {
 /// A batch of rows (one Engram layer of a window): reads, the other places a row read once goes, and its state.
 struct EgBatch {
     std::vector<EgRead> reads;
+    std::vector<int> order;   // optional file order, without changing duplicate indices or cache insertion order
     std::vector<std::pair<int, std::pair<uint8_t*, uint8_t*>>> dups;   // read i -> another (codes, scales)
     std::vector<uint8_t> ok;                                            // per read: 1 read whole
     std::atomic<int> left{0};                                           // reads not yet done
@@ -119,6 +121,7 @@ struct EgBatch {
     bool live = false;                                                  // submitted and not yet finished
     void clear() {
         reads.clear();
+        order.clear();
         dups.clear();
         ok.clear();
         left.store(0);
@@ -154,7 +157,8 @@ public:
                          (long long) cn, (long long) check_bad_.exchange(0));
     }
     int threads() const { return (int) th_.size(); }
-    void submit(EgBatch& b) {
+    void submit(EgBatch& b, bool prefetch = false) {
+        b.order.clear();
         b.ok.assign(b.reads.size(), 0);
         b.post.store(0);
         b.t0 = now_ns();
@@ -169,6 +173,14 @@ public:
         const int max_workers = std::max(1, std::min<int>((int) th_.size(), 4));
         const int step = (n <= 128) ? n : std::max(64, std::min(256, (n + max_workers - 1) / max_workers));
 #else
+        if (prefetch && n >= 1024) {
+            // The rows of one MXFP8 table and their scales have the same ordering on disk.
+            b.order.resize(n);
+            std::iota(b.order.begin(), b.order.end(), 0);
+            std::sort(b.order.begin(), b.order.end(), [&](int a, int c) {
+                return b.reads[a].off < b.reads[c].off;
+            });
+        }
         // a token's rows one job each; a prompt chunk's in runs (fewer trips through the queue's lock)
         const int step = std::max(1, std::min(32, n / (int) (th_.size() * 4)));
 #endif
@@ -211,7 +223,18 @@ private:
 #if defined(_WIN32)
             read_batch_win(fds, ufds, scratch, b, job.i0, job.i1);
 #else
-            for (int i = job.i0; i < job.i1; ++i) b.ok[(size_t) i] = read(fds, ufds, al, b.reads[(size_t) i], buf) ? 1 : 0;
+            if (!b.order.empty()) {
+                // Queue only this worker's run. A hint can fail, so still read and check every row.
+                for (int i = job.i0; i < job.i1; ++i) {
+                    const EgRead& r = b.reads[b.order[i]];
+                    ahead(fds, r.file, r.off, r.n);
+                    if (r.n2) ahead(fds, r.file2, r.off2, r.n2);
+                }
+            }
+            for (int i = job.i0; i < job.i1; ++i) {
+                const int idx = b.order.empty() ? i : b.order[i];
+                b.ok[idx] = read(fds, ufds, al, b.reads[idx], buf) ? 1 : 0;
+            }
 #endif
             const int64_t t = now_ns();
             for (int64_t prev = b.t1.load(); t > prev && !b.t1.compare_exchange_weak(prev, t);) {
@@ -389,6 +412,15 @@ private:
         }
     }
 #else
+    os::fd_t descriptor(std::vector<os::fd_t>& fds, int file) {
+        if (file < 0 || (size_t) file >= fds.size()) return os::kBadFd;
+        if (fds[file] == os::kBadFd) fds[file] = os::open_ro(paths_[file]);
+        return fds[file];
+    }
+    void ahead(std::vector<os::fd_t>& fds, int file, uint64_t off, uint32_t n) {
+        const auto fd = descriptor(fds, file);
+        if (fd != os::kBadFd && n) os::advise(fd, off, n, true);
+    }
     bool read(std::vector<os::fd_t>& fds, std::vector<os::fd_t>& ufds, uint8_t* al, const EgRead& r,
               std::vector<uint8_t>& buf) {
         if ((r.mx8 || r.n2 == 0) && r.file >= 0 && (size_t) r.file < direct_.size() && direct_[(size_t) r.file] &&
@@ -417,17 +449,12 @@ private:
                 return true;
             }   // (else buffered, below)
         }
-        auto fd = [&](int file) {
-            if (file < 0 || file >= (int) fds.size()) return os::kBadFd;
-            if (fds[(size_t) file] == os::kBadFd) fds[(size_t) file] = os::open_ro(paths_[(size_t) file]);
-            return fds[(size_t) file];
-        };
-        const os::fd_t f = fd(r.file);
+        const os::fd_t f = descriptor(fds, r.file);
         if (f == os::kBadFd) return false;
         if (!r.mx8) {
             if (!os::pread_full(f, r.dst, r.n, r.off)) return false;
             if (r.n2 == 0) return true;
-            const os::fd_t f2 = fd(r.file2);
+            const os::fd_t f2 = descriptor(fds, r.file2);
             return f2 != os::kBadFd && os::pread_full(f2, r.scales, r.n2, r.off2);
         }
         buf.resize(r.n);

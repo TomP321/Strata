@@ -68,6 +68,10 @@ class Recipe(unittest.TestCase):
         self.assertEqual(standard["env"]["DS4_ENGRAM_THREADS"], "12")
         self.assertEqual(standard["layer_split"], "20")
         self.assertNotIn("DS4_STAGE_REMOTE_EG", standard["env"])
+        self.assertEqual(first["env"]["DS4_STAGE_REMOTE_EG"], "3")
+        self.assertEqual(last["env"]["DS4_STAGE_DECODE_EG"], "1")
+        self.assertNotIn("DS4_STAGE_DECODE_EG", first["env"])
+        self.assertNotIn("DS4_STAGE_DECODE_EG", standard["env"])
         self.assertEqual(first["user_args"], last["user_args"])
         for cfg in (first, last):
             self.assertTrue(all(isinstance(v, str) for v in cfg["env"].values()))

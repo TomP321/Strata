@@ -1,5 +1,6 @@
 // Check the copies into RAM and staging and the two GPUs' batch boundaries.
 #include "ds4_ring_link.hpp"
+#include "ds4_engram_io.hpp"
 #include "ds4_pool.hpp"
 
 #include <atomic>
@@ -10,6 +11,61 @@
 namespace {
 
 #if defined(__linux__)
+bool engram_reads() {
+    using namespace strata::ds4;
+    constexpr int rows = 2048, width = 256, scales = 8;
+    constexpr size_t start = 664, table = start + rows * width;
+    std::vector<uint8_t> file(table + rows * scales);
+    for (size_t i = 0; i < file.size(); ++i) file[i] = (uint8_t) (i * 41 + i / 47);
+    FILE* f = std::tmpfile();
+    if (!f) return false;
+    bool ok = std::fwrite(file.data(), 1, file.size(), f) == file.size() && std::fflush(f) == 0;
+    EgReader io;
+    io.start({"/proc/self/fd/" + std::to_string(fileno(f))}, 4);
+    EgBatch b;
+    std::vector<uint8_t> dst(rows * (width + scales));
+    for (int i = 0; i < rows; ++i) {
+        const int row = i * 713 % rows;
+        EgRead& r = b.reads.emplace_back();
+        r.key = row;
+        r.file = r.file2 = 0;
+        r.off = start + row * width;
+        r.off2 = table + row * scales;
+        r.n = width;
+        r.n2 = i % 2 ? scales : 0;
+        r.dst = dst.data() + i * (width + scales);
+        r.scales = r.dst + width;
+    }
+    // Failed rows and cached scales must still correspond to the original indices.
+    b.reads[129].off2 = file.size() - 3;
+    b.reads[991].file = -1;
+    for (bool prefetch : {true, false}) {
+        std::fill(dst.begin(), dst.end(), 0xab);
+        io.submit(b, prefetch);
+        io.wait(b);
+        ok = ok && b.order.size() == (prefetch ? rows : 0);
+        for (int i = 0; i < rows; ++i) {
+            const EgRead& r = b.reads[i];
+            ok = ok && r.key == (uint64_t) (i * 713 % rows);
+            if (prefetch && i > 0) ok = ok && b.reads[b.order[i - 1]].off <= b.reads[b.order[i]].off;
+            if (i == 129 || i == 991) {
+                ok = ok && !b.ok[i];
+                continue;
+            }
+            ok = ok && b.ok[i] && !std::memcmp(r.dst, file.data() + r.off, width);
+            if (r.n2) ok = ok && !std::memcmp(r.scales, file.data() + r.off2, scales);
+            else ok = ok && std::all_of(r.scales, r.scales + scales, [](uint8_t x) { return x == 0xab; });
+        }
+    }
+    b.reads.resize(24);
+    io.submit(b, true);
+    io.wait(b);
+    ok = ok && b.order.empty() && std::count(b.ok.begin(), b.ok.end(), 1) == 24;
+    io.stop();
+    std::fclose(f);
+    return ok;
+}
+
 bool matrix_copy() {
     namespace os = strata::ds4::os;
     std::vector<uint8_t> src(2359296 + 33), dst(src.size() + 2, 0xab);
@@ -99,6 +155,10 @@ bool check(size_t ring, size_t begin, size_t count, size_t early) {
 
 int main() {
 #if defined(__linux__)
+    if (!engram_reads()) {
+        std::fprintf(stderr, "Engram prompt reads changed the row order, bytes or status\n");
+        return 1;
+    }
     if (!matrix_copy()) {
         std::fprintf(stderr, "direct matrix copy or buffered fallback failed\n");
         return 1;

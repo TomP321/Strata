@@ -101,8 +101,14 @@ Nella configurazione a un nodo NUMA, Strata chiede a Linux di leggere in anticip
 da 128 KiB durante la [verifica dei pesi selezionati](../../engine/src/dsv41/ds4_direct_gguf.cpp)
 e il caricamento dei tensori densi e degli embedding dei token. Prima di applicare qualsiasi
 sostituzione controlla lo SHA-256 dell’intero file. Con `DS4_COPY_DIRECT=0` si disattiva la lettura
-anticipata e si ripristinano l’ordine precedente e i dodici lettori. La modalità combinata e la
-copia suddivisa tra due nodi NUMA mantengono il comportamento precedente.
+anticipata e si ripristinano l’ordine precedente e i dodici lettori sulla singola macchina.
+
+In modalità combinata ogni macchina legge i propri layer dal disco locale. Se il primo stadio
+ha un unico gruppo di copia NUMA e `DS4_COPY_PIN=1`, la stessa finestra di lettura anticipata
+copre i pesi densi, le scale Engram e le pagine mappate prima che CUDA le registri.
+Per gli esperti caricati sulla GPU dai file GGUF di base, Strata richiede insieme le tre
+matrici. Con `DS4_COPY_DIRECT=0` si disattiva la lettura anticipata. Il server mantiene la
+copia a due gruppi.
 
 Abbiamo misurato l’avvio su una sola macchina, lo [Xeon con SSD PNY CS1030](../hardware/README.it.md#avvio-a-freddo-su-uno-xeon).
 Prima di ogni avvio, `fincore` ha riportato zero pagine in cache per tutti e nove i file del modello.
@@ -169,6 +175,29 @@ dell'indice. I kernel per gli esperti con poche righe continuano a partire dalle
 La [configurazione](../../terminal/recipe/deepseek-1214.json) attiva questa modalità per le due schede.
 Per tornare alle impostazioni precedenti, imposta `DS4_LOCAL_PREFILL_PAIR` a `"0"` e `DS4_READERS`
 a `"8"` nel file e riavvia Strata. Senza la prima variabile il motore lascia la modalità disattivata.
+
+### Lettura delle righe Engram da NVMe
+
+Su Linux con un gruppo di copia NUMA, durante il prefill su una macchina il
+[lettore](../../engine/src/dsv41/ds4_engram_io.hpp) ordina per posizione nel file i gruppi di
+almeno 1.024 righe MXFP8 mancanti. Ogni thread chiede a Linux di leggere in anticipo fino a
+32 righe e le relative scale, poi verifica ogni lettura. Il lettore conserva gli indici
+originali per le ripetizioni e per l’inserimento in cache. Con `DS4_EG_PREFETCH=0` si disattivano
+l’ordinamento e la lettura anticipata. Nel decode l’ordine resta invariato.
+
+Abbiamo ripetuto le stesse richieste sullo Xeon con il PNY CS1030, partendo ogni volta con
+i nove file del modello fuori dalla cache. Dopo la [prova di ripresa con immagini](../../terminal/tools/check_resume.py)
+abbiamo inviato tre prompt sintetici nell’ordine indicato. Nessuno dei tre ha riutilizzato
+token del prefisso. Le risposte sono state identiche nelle due prove. I tempi riguardano il solo prefill.
+
+| Prompt | Ordine originale | Ordine dei file con lettura anticipata |
+|---|---:|---:|
+| 1.000 token, codice | 42,91 s | 8,18 s |
+| 1.000 token, parole e numeri | 42,47 s | 7,85 s |
+| 8.192 token, codice | 162,07 s | 29,78 s |
+
+Sul prompt lungo i due layer Engram hanno atteso i dati per 141,03 s nella prima prova
+e 8,66 s nella seconda. Sono misure singole su un disco con latenza variabile.
 
 ### Tempi di prefill sulle due RTX 4060 Ti
 
@@ -260,8 +289,8 @@ trasferisce quello precedente e il server ne elabora uno già ricevuto. Il colle
 comprime gli esponenti più comuni dei valori F32 e conserva ogni bit, inclusi segno e
 mantissa. La divisione riguarda solo i token nuovi. Con il buffer predefinito, 1.000 token
 formano due blocchi da 500 e 8.192 ne formano quattro da 2.048. Le righe in più vanno
-ai primi blocchi. Il primo stadio può chiedere al server le righe Engram mentre le schede
-sono occupate. Applica i gate di Engram sulle proprie GPU.
+ai primi blocchi. Il primo stadio chiede al server i codici Engram mancanti per i layer
+1 e 14 mentre le schede sono occupate. Applica i gate di Engram sulle proprie GPU.
 
 La CPU può elaborare gli esperti con poche righe in parallelo alle due GPU
 locali. Il [codice AVX2](../../engine/src/quant/x86/iq1_s_pack_avx2.cpp) prepara in RAM
@@ -281,7 +310,15 @@ condiviso mentre la scheda del layer e la CPU elaborano i sei scelti. I due stad
 in memoria gli stessi punti di ripresa. Il salvataggio su disco di una sessione parziale è disattivato.
 
 Durante il decode il server invia il token già noto mentre DSpark prepara le proposte
-successive. Le schede possono così elaborare posizioni diverse in contemporanea. Se una
+successive. La [configurazione combinata](../../terminal/recipe/combined-1214.json) imposta
+`DS4_STAGE_DECODE_EG=1` sul server. Il server legge le righe Engram del token noto durante
+la preparazione delle proposte, poi invia le righe dei token proposti. Se c’è spazio, ciascuna
+macchina riserva memoria per le due tabelle delle scale (5,72 GiB in totale per macchina)
+prima di preparare le copie degli esperti per la CPU. Se il primo stadio è più veloce nelle
+letture casuali, imposta `DS4_STAGE_DECODE_EG` a `"0"` nello stesso file su entrambe le
+macchine e riavvia la coppia.
+
+Le schede possono elaborare posizioni diverse in contemporanea. Se una
 proposta viene rifiutata, il server termina la lettura delle risposte del primo stadio
 ed entrambi gli stadi ripristinano la finestra e lo stato dell’attenzione compressa
 fino all’ultima posizione accettata.
@@ -293,6 +330,19 @@ Per una singola risposta misuriamo il tempo tra il primo e l’ultimo token e di
 dei token successivi al primo per quel tempo. Riportiamo a parte l’attesa del primo token.
 I prompt lunghi trasferiscono più dati sulla rete. La velocità di decode dipende anche da quante
 proposte accetta il modello principale.
+
+Abbiamo misurato tre risposte in streaming con lo Xeon come primo stadio e il Threadripper
+come server. Entrambe le [macchine](../hardware/README.it.md) avevano due RTX 4060 Ti
+da 16 GiB. Abbiamo inviato dal server una richiesta alla volta, con temperatura zero e
+ragionamento disattivato. Ogni prompt conteneva dati sintetici e ha generato 384 token
+senza riutilizzare il prefisso. L’attesa del primo testo include il prefill. La velocità
+di decode è calcolata sui 383 token successivi.
+
+| Richiesta | Token in ingresso | Primo testo | Decode (token/s) | Proposte accettate / offerte |
+|---|---:|---:|---:|---:|
+| Inventario in Python | 1.001 | 2,54 s | 51,2 | 303 / 331 |
+| Database a grafo in italiano | 1.000 | 2,41 s | 35,7 | 167 / 206 |
+| Coda circolare in C++ | 1.001 | 2,44 s | 45,7 | 301 / 344 |
 
 ## Come verificare una modifica
 
@@ -306,6 +356,7 @@ Ogni percorso riscritto ha una verifica dedicata.
 | Inversione del layout della proiezione | Recuperati tutti i 542.976.000 byte |
 | [Lavoro condiviso tra le schede](../../engine/tests/dsv41/ds4_flow_test.cpp) | 3.048.296 suddivisioni e 16 prove di copia dalla RAM |
 | [Lettura delle matrici su Linux](../../engine/tests/dsv41/ds4_flow_test.cpp) | Offset non allineati, letture incomplete, matrici in cache e ritorno alla lettura ordinaria |
+| [Lettura delle righe Engram su Linux](../../engine/tests/dsv41/ds4_flow_test.cpp) | 2.048 righe in ordine sparso, scale in cache, letture incomplete e indici di file non validi |
 | [Verifica dei pesi selezionati](../../engine/tests/dsv41/ds4_q10_test.cpp) | Una modifica all’ultimo byte viene rifiutata con e senza lettura anticipata |
 | [Kernel di prefill](../../engine/tests/dsv41/ds4_prefill_test.cu) | Router, punteggi degli indici, attenzione, sei formati IQ e somme degli esperti su ciascuna GPU |
 

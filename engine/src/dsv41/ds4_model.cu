@@ -3257,8 +3257,9 @@ struct Model::Impl {
         const double t0 = now_ms();
         if (!o.model.empty()) {
             // The terminal sets the copy group count before we have the model geometry.
-            const bool ahead = !stages.paired() && o.mmap_experts == 0 && env_f("DS4_COPY_NUMA", 0) == 1 &&
-                               env_tri("DS4_COPY_DIRECT") != 0;
+            const bool mapped = stages.first && env_tri("DS4_COPY_PIN") == 1;
+            const bool ahead = (!stages.paired() || mapped) && o.mmap_experts == 0 &&
+                               env_f("DS4_COPY_NUMA", 0) == 1 && env_tri("DS4_COPY_DIRECT") != 0;
             if (!pk.load_direct(o, ahead, err)) return false;
         } else {
             if (!pk.load(o.pack, err)) return false;
@@ -4499,12 +4500,10 @@ struct Model::Impl {
                 if (!t || !t->bytes || t->bytes > stage_memory.available(avail)) continue;
                 std::unique_ptr<uint8_t[]> data(new (std::nothrow) uint8_t[t->bytes]);
                 if (!data) continue;
-                constexpr uint64_t step = 64ull << 20;
-                for (uint64_t a = 0; a < t->bytes; a += step)
-                    if (!pk.read_at(t->file, t->off + a, std::min<uint64_t>(step, t->bytes - a), data.get() + a)) {
-                        err = key + ": scale table read failed";
-                        return false;
-                    }
+                if (!pk.read(*t, data.get())) {
+                    err = key + ": scale table read failed";
+                    return false;
+                }
                 eg_scales[li] = std::move(data);
                 stage_memory.charge(avail, t->bytes);
                 if (o.verbose) std::fprintf(stderr, "ds4: %s in RAM (%.1f MiB)\n", key.c_str(), t->bytes / 1048576.0);
@@ -7320,7 +7319,17 @@ struct Model::Impl {
                             const auto& mat = w.matrix[r];
                             ok = pk.read_at(mat.file, mat.off, mat.bytes, stage + span->lay.trellis[r], plan.direct);
                         }
-                    } else if (ok) ok = read_mx(l, e, stage, plan.direct);
+                    } else if (ok) {
+                        // The first stage will register these same pages for host-to-device copies.
+                        // Ask for all three matrices before waiting for the first one.
+                        if (stages.first && pk.prefetch_weights)
+                            for (int r = 0; r < 3; ++r) {
+                                const uint64_t off = l.mx_off[r] + (uint64_t) e * l.mx_stride[r];
+                                os::ReadAhead ahead{pk.fds[l.mx_file[r]], off, mx_part_bytes(l, r)};
+                                ahead.advance(0);
+                            }
+                        ok = read_mx(l, e, stage, plan.direct);
+                    }
                     for (int m = 0; m < l.nm && ok; ++m) {   // (a group: each member its part)
                         const Layer& x = member(l, m);
                         cudaSetDevice(devs[(size_t) x.dev].id);
@@ -7492,8 +7501,15 @@ struct Model::Impl {
             uint8_t* p = pk.maps[a.file].first + a.from;
             const size_t n = a.end - a.from;
 #if defined(MADV_POPULATE_READ)
-            // Fault cold pages in outside the CUDA driver.
-            (void) madvise(p, n, MADV_POPULATE_READ);
+            // Fault cold pages in outside the CUDA driver. Keep each registration whole.
+            if (pk.prefetch_weights) {
+                os::ReadAhead ahead{pk.fds[a.file], a.from, n};
+                constexpr size_t step = os::ReadAhead::window / 2;
+                for (size_t pos = 0; pos < n; pos += step) {
+                    ahead.advance(pos);
+                    (void) madvise(p + pos, std::min(step, n - pos), MADV_POPULATE_READ);
+                }
+            } else (void) madvise(p, n, MADV_POPULATE_READ);
 #endif
             // A matrix transfer must lie inside one registration. In
             // particular a fixed-size slice can end partway through a row.
@@ -10024,7 +10040,12 @@ struct Model::Impl {
     // the chunked prompt path: rows of Engram layer `only` into dst, now (a helper thread, a chunk ahead)
     void engram_rows(int64_t p0, int T, int only, uint8_t* dst) {
         EgBatch b;
-        eg_issue(p0, T, only, dst, b);
+        // The helper has the whole prompt chunk. Schedule cold MXFP8 rows
+        // together without changing the order used for decode or transfers.
+        const bool prefetch = !stages.paired() && copy_mode && NH == 1 && eg_fmt[only] == 3 &&
+                              env_tri("DS4_EG_PREFETCH") != 0;
+        eg_issue(p0, T, only, dst, b, nullptr, true);
+        eg_io.submit(b, prefetch);
         eg_finish(b);
     }
 
