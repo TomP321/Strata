@@ -240,15 +240,20 @@ def attach(lease: str) -> socket.socket:
         raise
 
 
-def hold(unit: str, engine: Path, start_token) -> None:
+def hold(unit: str | None, engine: Path, start_token) -> None:
     """Close the worker socket before waiting for its cards, including on a silent SSH failure."""
+    if unit is None:
+        # A previous invocation may still be releasing the worker after a disconnect.
+        state = run("", "systemctl", "--user", "show", "-p", "LoadState", "--value", "strata-stage.service")
+        if state != "not-found":
+            raise RuntimeError("The first stage needs an unused transient strata-stage.service")
     port = json.loads((RECIPE / "deepseek-1214.json").read_text())["port"]
     lease = secrets.token_hex(16)
     with signals() as exiting, socket.socket(socket.AF_UNIX) as listener:
         listener.bind(address(lease))
         listener.listen(1)
-        with paused(unit, engine, port):
-            print("paused", lease, flush=True)
+        with paused(unit, engine, port) if unit is not None else contextlib.nullcontext():
+            print("paused" if unit is not None else "ready", lease, flush=True)
             watch_worker(listener, exiting, start_token)
 
 
@@ -290,22 +295,26 @@ def watch_worker(listener: socket.socket, exiting, start_token) -> None:
                 time.sleep(0.1)
 
 
-def serve(command: list[str], host: str, root: str, engine: Path, port: int, unit: str, lifeline, parent: int) -> int:
+def serve(command: list[str], host: str, root: str, engine: Path, port: int, unit: str | None, lifeline, parent: int) -> int:
     check_peer(host, root)
     poll = select.poll()
     poll.register(parent, select.POLLIN)
-    for node in (host, ""):
-        idle(node, port, unit)
+    if unit is not None:
+        for node in (host, ""):
+            idle(node, port, unit)
     if poll.poll(0):
         return 130
-    print(f"[strata] Pausing {unit} on both hosts. In-memory sessions will be cleared.", flush=True)
-    with signals() as stopped, paused(unit, engine, port):
+    if unit is not None:
+        print(f"[strata] Pausing {unit} on both hosts. In-memory sessions will be cleared.", flush=True)
+    local = paused(unit, engine, port) if unit is not None else contextlib.nullcontext()
+    with signals() as stopped, local:
         def exiting():
             return stopped() or bool(poll.poll(0))
 
         if exiting():
             return 130
-        args = shlex.join([f"{root}/terminal/strata", "stage", "--hold-service", unit])
+        options = ["--hold-service", unit] if unit is not None else ["--guard"]
+        args = shlex.join([f"{root}/terminal/strata", "stage", *options])
         with subprocess.Popen([*SSH, "--", host, args], start_new_session=True,
                               stdin=subprocess.PIPE, stdout=subprocess.PIPE) as guard:
             process = None
@@ -318,12 +327,17 @@ def serve(command: list[str], host: str, root: str, engine: Path, port: int, uni
                 else:
                     ready = []
                 reply = guard.stdout.readline(64) if ready else b""
-                match = re.fullmatch(rb"paused ([0-9a-f]{32})\n", reply)
+                expected = b"paused" if unit is not None else b"ready"
+                match = re.fullmatch(expected + rb" ([0-9a-f]{32})\n", reply)
                 if not match:
-                    raise RuntimeError(f"Could not pause {unit} on {host}")
+                    if unit is not None:
+                        raise RuntimeError(f"Could not pause {unit} on {host}")
+                    raise RuntimeError(f"Could not start the first-stage guard on {host}")
                 if exiting():
                     return 130
                 env = dict(os.environ, DS4_STAGE_LEASE=match[1].decode("ascii"))
+                if unit is None:
+                    env["DS4_STAGE_SYSTEMD"] = "1"
                 process = lifeline.popen(command, "server", start_new_session=True, stdin=subprocess.DEVNULL, env=env)
                 while not exiting():
                     if guard.poll() is not None:
@@ -351,6 +365,6 @@ def serve(command: list[str], host: str, root: str, engine: Path, port: int, uni
                 except subprocess.TimeoutExpired:
                     guard.kill()
                     guard.wait()
-                    raise RuntimeError(f"Check {unit} on {host} after a timeout") from None
+                    raise RuntimeError(f"Check {unit or 'strata-stage.service'} on {host} after a timeout") from None
                 if status:
-                    raise RuntimeError(f"Check {unit} on {host} after shutdown")
+                    raise RuntimeError(f"Check {unit or 'strata-stage.service'} on {host} after shutdown")

@@ -116,7 +116,8 @@ Apri [la chat](http://127.0.0.1:8080/) o esegui **`terminal/strata-chat`** in un
 
 **Due macchine, una conversazione.** `terminal/strata serve` usa le due schede di questa macchina.
 Con la stessa installazione su una seconda macchina, esegui `terminal/strata combined --first-stage utente@prima`
-su quella che serve la chat. [Configura la modalità combinata](../INSTALL.md#run-one-session-on-two-machines)
+su quella che serve la chat. [Configura la modalità combinata](../INSTALL.md#run-one-session-on-two-machines),
+[attivala all’avvio](../INSTALL.md#keep-the-combined-server-running)
 oppure leggi [come si dividono il lavoro le quattro schede](../optimizations/README.it.md#una-sessione-su-quattro-schede).
 
 ## Strumenti

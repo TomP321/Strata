@@ -191,6 +191,31 @@ After a power loss, a forced kill or a lost SSH connection during the switch, ch
 `systemctl is-active strata-server.service` on each host and start any stopped unit.
 Without `--pause-service`, combined inference leaves system services alone.
 
+### Keep the combined server running
+
+Use the [user service](../terminal/strata-combined@.service) on the server only.
+Both machines need a running systemd user manager. For operation without a login, enable
+lingering for the service user on each host. Set up an SSH alias such as `first` for the
+other machine. Check `terminal/strata combined --first-stage first --check` before switching.
+Stop other servers on those GPUs and prevent them from starting at boot, including any units
+that a gateway starts. The example uses `~/Strata` on both machines. Adjust the two paths
+in the unit and add `--first-root` for a different remote checkout.
+
+```sh
+mkdir -p ~/.config/systemd/user
+cp -n terminal/strata-combined@.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now strata-combined@first.service
+```
+
+`--systemd` runs the worker in a transient `strata-stage.service` on the first host.
+The server passes the SSH streams to that unit and keeps a separate connection for liveness.
+Only the server listens on port 8080. Check `/health` for `loaded` before sending work.
+If either machine restarts, the server retries until the other host and its GPUs are available.
+This starts a new session. To go back to separate servers, run
+`systemctl --user disable --now strata-combined@first.service` on the server, wait for the
+worker to exit and re-enable the original units. `--systemd` never switches them for you.
+
 ## Connect a coding tool
 
 Use the OpenAI-compatible base URL `http://127.0.0.1:8080/v1` and the ID returned by the server.

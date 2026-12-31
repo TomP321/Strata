@@ -181,7 +181,13 @@ bool StageLink::open(int chunk, bool cache, std::string& err) {
         err = "combined mode needs an SSH host and an absolute Strata directory";
         return false;
     }
-    std::string cmd = "exec '";
+    std::string cmd = "exec ";
+    if (std::getenv("DS4_STAGE_SYSTEMD") && std::getenv("DS4_STAGE_LEASE")) {
+        // Pass SSH's file descriptors directly to the worker. Never print a unit name on stdout.
+        cmd += "systemd-run --user --pipe --collect --wait --quiet --service-type=exec "
+               "--unit=strata-stage.service --property=MemorySwapMax=0 --property=TimeoutStopSec=60 -- ";
+    }
+    cmd += "'";
     for (const char* p = root; *p; ++p) {
         if (*p == '\'') cmd += "'\\''";
         else cmd += *p;

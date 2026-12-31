@@ -121,7 +121,8 @@ To start the server on demand with just **`strata-chat`**, see [Starting from th
 
 **Two machines, one conversation.** `terminal/strata serve` uses both cards in this machine.
 With the same installation on a second machine, run `terminal/strata combined --first-stage user@first`
-on the one serving the chat. [Set up combined inference](docs/INSTALL.md#run-one-session-on-two-machines)
+on the one serving the chat. [Set up combined inference](docs/INSTALL.md#run-one-session-on-two-machines),
+[start it at boot](docs/INSTALL.md#keep-the-combined-server-running)
 or read [how the four cards share the work](docs/optimizations/README.md#one-session-on-four-cards).
 
 ## Tools

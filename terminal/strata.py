@@ -152,7 +152,7 @@ def prepare(host: str = "", root: str = "", chunk: int = 0, *, check_only: bool 
 
 def first_stage(options: argparse.Namespace) -> None:
     from tools import strata_pair
-    if options.hold_service:
+    if options.hold_service is not None or options.guard:
         sys.path.insert(0, str(runtime() / "terminal"))
         from strata_control import procs
         strata_pair.hold(options.hold_service, ENGINE, procs.start_token)
@@ -192,12 +192,15 @@ def main() -> None:
     start.add_argument("--check", action="store_true", help="Check both installations and cards without loading a model")
     start.add_argument("--pause-service", metavar="UNIT",
                        help="Pause the idle Strata system service on both hosts and restore it on exit")
+    start.add_argument("--systemd", action="store_true",
+                       help="Run the first stage as a supervised systemd user service on idle GPUs")
     combined.add_argument("--parent-pipe", action="store_true", help=argparse.SUPPRESS)
     stage = commands.add_parser("stage", help="First stage, started over SSH by combined")
     action = stage.add_mutually_exclusive_group(required=True)
     action.add_argument("--stage-chunk", type=int)
     action.add_argument("--check", action="store_true", help="Validate the first stage without loading the engine")
     action.add_argument("--hold-service", metavar="UNIT", help=argparse.SUPPRESS)
+    action.add_argument("--guard", action="store_true", help=argparse.SUPPRESS)
     stage.add_argument("--lease", help=argparse.SUPPRESS)
     stage.add_argument("--stage-slots", type=int)
     stage.add_argument("--fixed", action="store_true")
@@ -207,7 +210,7 @@ def main() -> None:
         return
     if options.command == "combined":
         from tools import strata_pair
-        if options.pause_service and not options.parent_pipe:
+        if (options.pause_service or options.systemd) and not options.parent_pipe:
             raise SystemExit(strata_pair.supervise([sys.executable, "-B", __file__, *sys.argv[1:], "--parent-pipe"]))
         chunk = strata_pair.check(ENGINE, options.first_stage, options.first_root,
                                   allow_busy=options.check or bool(options.pause_service))
@@ -223,7 +226,7 @@ def main() -> None:
     os.chdir(terminal)
     command = [sys.executable, "-B", "serve/server.py", "--engine", "strata", "--config", str(cfg),
                "--host", "127.0.0.1", "--port", str(port), "--strict-model"]
-    if options.command == "combined" and options.pause_service:
+    if options.command == "combined" and (options.pause_service or options.systemd):
         from serve import lifeline
         raise SystemExit(strata_pair.serve(command, options.first_stage, options.first_root,
                                           ENGINE, port, options.pause_service, lifeline, sys.stdin.fileno()))

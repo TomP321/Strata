@@ -1,0 +1,17 @@
+[Unit]
+Description=Strata - one session with the first stage on %i
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+WorkingDirectory=%h/Strata
+ExecStart=%h/Strata/terminal/strata combined --first-stage %i --systemd
+UMask=0077
+KillMode=mixed
+TimeoutStopSec=180
+Restart=always
+RestartSec=20
+MemorySwapMax=0
+
+[Install]
+WantedBy=default.target

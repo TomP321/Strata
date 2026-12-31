@@ -253,6 +253,26 @@ class Combined(unittest.TestCase):
         self.assertIs(signal.getsignal(signal.SIGTERM), before)
         self.assertEqual(self.changes(), [("", "stop"), ("", "start")])
 
+    def test_existing_stage(self):
+        with self.assertRaisesRegex(RuntimeError, "strata-stage.service"):
+            pair.hold(None, Path("engine"), MagicMock())
+        self.assertEqual(self.changes(), [])
+
+    def test_managed_stage(self):
+        self.guard.stdout.readline.return_value = b"ready " + b"a" * 32 + b"\n"
+        self.assertEqual(self.serve(unit=None), 0)
+        env = self.lifeline.popen.call_args.kwargs["env"]
+        self.assertEqual(env["DS4_STAGE_SYSTEMD"], "1")
+        self.assertEqual(env["DS4_STAGE_LEASE"], "a" * 32)
+        self.guard.stdin.close.assert_called_once()
+        self.assertEqual(self.events, [])
+
+    def test_managed_peer_refused(self):
+        with self.assertRaisesRegex(RuntimeError, "first-stage guard"):
+            self.serve(unit=None)
+        self.lifeline.popen.assert_not_called()
+        self.assertEqual(self.events, [])
+
     def test_failed_restart(self):
         self.guard.wait.return_value = 1
         with self.assertRaisesRegex(RuntimeError, "after shutdown"):
