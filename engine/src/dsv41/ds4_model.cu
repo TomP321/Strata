@@ -4844,8 +4844,12 @@ struct Model::Impl {
             for (const Layer& l : L)
                 for (int m = 0; m < l.nm; ++m)
                     if (member(l, m).dev == (int) di && !l.mtp) {
-                        has_eg = has_eg || l.eg >= 0;
-                        has_first = has_first || l.il == 0;
+                        // The server starts at the boundary. Its Engram
+                        // reads for the first stage use separate buffers.
+                        if (stages.owns(l.il)) {
+                            has_eg = has_eg || l.eg >= 0;
+                            has_first = has_first || l.il == 0;
+                        }
                         stride = std::max(stride, align256(unit(member(l, m))));
                         lend = lend && l.nm == 1 && l.lay.fmt == gg::kFmtMXFP4;
                     }
