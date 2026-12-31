@@ -14,7 +14,9 @@ MXFP8 Engram tables, the Abliterated BF16 projector and the DSpark predictor.
   The default build includes native code for `sm_89` and PTX for Ampere or newer cards.
   Use a C++20 compiler supported by your CUDA Toolkit and CMake 3.24 or newer.
   Setup uses `CUDACXX` when set, then `/usr/local/cuda/bin/nvcc`, then the first `nvcc` on `PATH`.
-  On machines with two toolkits, check the compiler in `engine/build/CMakeCache.txt` before rebuilding.
+  When more than one toolkit is installed, CMake looks for the runtime and cuBLAS beside the selected
+  compiler. Check `CMAKE_CUDA_COMPILER`, `CUDA_cudart_LIBRARY` and `CUDA_cublas_LIBRARY` in
+  `engine/build/CMakeCache.txt` before rebuilding with a different toolkit.
 - Git, GNU patch, the OpenSSL development headers and libcrypto, Python 3.10 or newer with venv and pip, Bash, a current curl (7.83.1 or later), jq, file and the usual Linux command line tools.
 - 333,920,631,368 bytes (310.99 GiB) on an NVMe drive for the nine model files. Allow space for the build, Python,
   the file cache and logs as well.
