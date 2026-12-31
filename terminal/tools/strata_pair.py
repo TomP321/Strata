@@ -219,9 +219,9 @@ def address(lease: str) -> str:
     return "\0strata." + lease
 
 
-def same_user(sock: socket.socket) -> bool:
-    _, uid, _ = struct.unpack("iII", sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
-    return uid == os.geteuid()
+def peer_pid(sock: socket.socket) -> int:
+    pid, uid, _ = struct.unpack("iII", sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+    return pid if uid == os.geteuid() else 0
 
 
 def attach(lease: str) -> socket.socket:
@@ -230,7 +230,7 @@ def attach(lease: str) -> socket.socket:
     try:
         sock.settimeout(10)
         sock.connect(address(lease))
-        if not same_user(sock) or sock.recv(1) != b"+":
+        if not peer_pid(sock) or sock.recv(1) != b"+":
             raise RuntimeError("Cannot attach to the first-stage service guard")
         sock.settimeout(None)
         sock.set_inheritable(True)
@@ -240,7 +240,7 @@ def attach(lease: str) -> socket.socket:
         raise
 
 
-def hold(unit: str, engine: Path) -> None:
+def hold(unit: str, engine: Path, start_token) -> None:
     """Close the worker socket before waiting for its cards, including on a silent SSH failure."""
     port = json.loads((RECIPE / "deepseek-1214.json").read_text())["port"]
     lease = secrets.token_hex(16)
@@ -249,11 +249,12 @@ def hold(unit: str, engine: Path) -> None:
         listener.listen(1)
         with paused(unit, engine, port):
             print("paused", lease, flush=True)
-            watch_worker(listener, exiting)
+            watch_worker(listener, exiting, start_token)
 
 
-def watch_worker(listener: socket.socket, exiting) -> None:
+def watch_worker(listener: socket.socket, exiting, start_token) -> None:
     worker = None
+    owners = {}
     deadline = time.monotonic() + 90
     try:
         while not exiting() and time.monotonic() < deadline:
@@ -270,14 +271,23 @@ def watch_worker(listener: socket.socket, exiting) -> None:
                 worker = None
             if listener in ready:
                 conn, _ = listener.accept()
-                if worker or not same_user(conn):
+                pid = peer_pid(conn)
+                token = start_token(pid) if pid else None
+                if worker or not token:
                     conn.close()
                 else:
+                    owners[pid] = token
                     worker = conn
                     worker.sendall(b"+")
     finally:
         if worker:
             worker.close()
+        # A CUDA process can disappear from nvidia-smi before the driver
+        # finishes its teardown. Follow the process across exec and stop
+        # waiting if the kernel reuses its PID.
+        for pid, token in owners.items():
+            while start_token(pid) == token:
+                time.sleep(0.1)
 
 
 def serve(command: list[str], host: str, root: str, engine: Path, port: int, unit: str, lifeline, parent: int) -> int:

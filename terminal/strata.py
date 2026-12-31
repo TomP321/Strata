@@ -153,7 +153,9 @@ def prepare(host: str = "", root: str = "", chunk: int = 0, *, check_only: bool 
 def first_stage(options: argparse.Namespace) -> None:
     from tools import strata_pair
     if options.hold_service:
-        strata_pair.hold(options.hold_service, ENGINE)
+        sys.path.insert(0, str(runtime() / "terminal"))
+        from strata_control import procs
+        strata_pair.hold(options.hold_service, ENGINE, procs.start_token)
         return
     if options.lease:
         # Keep the socket here until exec transfers it to the worker.

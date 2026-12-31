@@ -20,7 +20,12 @@ class ServiceConnection(unittest.TestCase):
                 os.fdopen(write, "wb") as keep, patch.object(pair.sys, "stdin", stream):
             server.bind(pair.address(lease))
             server.listen(1)
-            thread = threading.Thread(target=pair.watch_worker, args=(server, lambda: False), daemon=True)
+            released = threading.Event()
+
+            def start_token(pid):
+                return "new" if released.is_set() else "worker"
+
+            thread = threading.Thread(target=pair.watch_worker, args=(server, lambda: False, start_token), daemon=True)
             thread.start()
             try:
                 # The server can restart its engine after the first connection ends.
@@ -30,8 +35,10 @@ class ServiceConnection(unittest.TestCase):
                     keep.close()
                     second.settimeout(4)
                     self.assertEqual(second.recv(1), b"")
+                    self.assertTrue(thread.is_alive())
             finally:
                 keep.close()
+                released.set()
                 thread.join(4)
             self.assertFalse(thread.is_alive())
 
@@ -133,7 +140,7 @@ class Combined(unittest.TestCase):
             return pair.serve(["serve"], "first", "/home/user/Strata", Path("engine"), 8080, unit, self.lifeline, 0)
 
     def hold(self):
-        pair.hold("strata.service", Path("engine"))
+        pair.hold("strata.service", Path("engine"), MagicMock())
 
     def test_bad_arguments(self):
         pair.check_peer("user@first", "/home/user/First host's Strata")
