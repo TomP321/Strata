@@ -177,9 +177,14 @@ Switching clears in-memory sessions.
 terminal/strata combined --first-stage user@first --pause-service strata-server.service
 ```
 
-Use **Ctrl+C** to return to the separate servers. Each host restarts its own service. A second
-SSH connection keeps the remote service paused and releases it on disconnect or timeout.
-Allow time to reload both models.
+Use **Ctrl+C** to return to the separate servers. Each host waits for its GPUs and restarts its
+own service. Allow time to reload both models. Check that `/health` reports `loaded` before
+sending another request.
+
+The terminal keeps a pipe open to the process handling the switch. Closing the terminal closes
+that pipe. A second SSH connection keeps the remote service paused. If it closes or goes silent
+for 90 seconds, the first stage exits even when its data connection is still open. This ends the
+conversation. The service and the first stage use a local Linux socket that leaves no file.
 After a power loss, a forced kill or a lost SSH connection during the switch, check
 `systemctl is-active strata-server.service` on each host and start any stopped unit.
 Without `--pause-service`, combined inference leaves system services alone.
@@ -205,24 +210,27 @@ The server listens on loopback. Setup leaves your OpenCode configuration alone.
   The draft predictor goes one level deeper, in `dspark/`. Verify the files before replacing one.
 - **An old server answers.** Check `/v1/models` and the service name before starting another copy. The chat checks
   the served family and model ID before sending a message.
-- **Little free VRAM.** Close other GPU applications. Check the two layer ranges and the number of resident
-  experts in `terminal/.state/server.log`. Each card takes 20 of the 40 layers. The first card also holds the vision
-  projector and the three DSpark blocks. A display can take memory on just one card.
-- **Checking an engine build.** Run `ctest --test-dir engine/build --output-on-failure`. To check the downloader and HTTP library,
-  run the following from the checkout after setup. These tests use a local mock server.
+- **Little free VRAM.** Close other GPU applications. Check the layer ranges and the number of resident
+  experts in `terminal/.state/server.log` or `terminal/.state/combined.log`. Each card takes 20 of the
+  40 layers on one machine and 10 when using two. The server also holds the vision projector and
+  the three DSpark blocks. A display can take memory on just one card.
+- **Checking an engine build.** Run `ctest --test-dir engine/build --output-on-failure`. To check the downloader,
+  combined mode and the HTTP library, run the following from the checkout after setup. The tests need
+  no second host and leave system services alone.
 
 ```sh
 py="$PWD/terminal/.venv/bin/python"
 "$py" -B terminal/tools/test_strata_weights.py
+"$py" -B terminal/tools/test_strata_pair.py
 "$py" -B terminal/tools/strata_experts.py --check
 lib=$("$py" -B terminal/tools/strata_runtime.py)
 (cd "$lib/terminal" && "$py" -B -m unittest serve.test_dsv41_1214 serve.test_context_overflow)
 ```
 
-The host tests need no weights. They also check the prefill ring across different batch boundaries and
-the copies from RAM. The optional CUDA tests compare the packed Q6_K output head with the ordinary
-matvec and check that the prefill kernels give the same bits on synthetic inputs. They run on each
-visible card. Stop the server before running them.
+The host tests need no weights. They check the first-stage protocol, the prefill ring across different
+batch boundaries, the copies from RAM and the packed CPU kernels. The optional CUDA tests check
+attention, quantized matrix products, the output head and prefill on synthetic inputs. Stop the
+server before running them.
 
 ```sh
 cmake -S engine -B engine/build -DSTRATA_BUILD_TESTS=ON -DSTRATA_BUILD_CUDA_TESTS=ON

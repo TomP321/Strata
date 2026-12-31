@@ -169,6 +169,13 @@ bool StageLink::open(int chunk, bool cache, std::string& err) {
         else cmd += *p;
     }
     cmd += "/terminal/strata' stage --stage-chunk " + std::to_string(chunk);
+    if (const char* lease = std::getenv("DS4_STAGE_LEASE")) {
+        if (std::strlen(lease) != 32 || std::strspn(lease, "0123456789abcdef") != 32) {
+            err = "invalid first-stage service lease";
+            return false;
+        }
+        cmd += std::string(" --lease ") + lease;
+    }
     if (!cache) cmd += " --fixed";
     if (slots) cmd += " --stage-slots " + std::to_string(slots);
     const char* argv[] = {"ssh", "-T", "-oBatchMode=yes", "-oStrictHostKeyChecking=yes", "-oConnectTimeout=10",

@@ -1,12 +1,46 @@
 """Check the combined recipe and service handover without SSH, sudo or CUDA."""
 import json
+import os
 from pathlib import Path
 import signal
+import socket
 import subprocess
+import threading
 import unittest
 from unittest.mock import MagicMock, patch
 
 import strata_pair as pair
+
+
+class ServiceConnection(unittest.TestCase):
+    def test_disconnect(self):
+        lease = pair.secrets.token_hex(16)
+        read, write = os.pipe()
+        with socket.socket(socket.AF_UNIX) as server, os.fdopen(read, "rb") as stream, \
+                os.fdopen(write, "wb") as keep, patch.object(pair.sys, "stdin", stream):
+            server.bind(pair.address(lease))
+            server.listen(1)
+            thread = threading.Thread(target=pair.watch_worker, args=(server, lambda: False), daemon=True)
+            thread.start()
+            try:
+                # The server can restart its engine after the first connection ends.
+                with pair.attach(lease) as first:
+                    self.assertTrue(first.get_inheritable())
+                with pair.attach(lease) as second:
+                    keep.close()
+                    second.settimeout(4)
+                    self.assertEqual(second.recv(1), b"")
+            finally:
+                keep.close()
+                thread.join(4)
+            self.assertFalse(thread.is_alive())
+
+    def test_invalid_lease(self):
+        for value in ("", "b" * 31, "a" * 33, "!" * 32):
+            with self.assertRaises(ValueError):
+                pair.attach(value)
+        with self.assertRaises(ConnectionRefusedError):
+            pair.attach(pair.secrets.token_hex(16))
 
 
 class Recipe(unittest.TestCase):
@@ -55,12 +89,12 @@ class Combined(unittest.TestCase):
     def setUp(self):
         self.events = []
         self.ready = '{"live": {"state": "idle", "queued": 0}}'
-        self.local = dict(engine="0.1.92/44533410", recipe="r", boot="local", busy=False,
+        self.local = dict(engine="0.1.92/44533411", recipe="r", boot="local", busy=False,
                           cards=[["a", 16380, 89], ["b", 16380, 89]])
         self.first = dict(self.local, boot="peer")
         self.guard = MagicMock()
         self.guard.__enter__.return_value = self.guard
-        self.guard.stdout.readline.return_value = b"paused\n"
+        self.guard.stdout.readline.return_value = b"paused " + b"a" * 32 + b"\n"
         self.guard.wait.return_value = 0
         self.guard.poll.return_value = None
         self.server = MagicMock()
@@ -68,7 +102,7 @@ class Combined(unittest.TestCase):
         self.server.wait.return_value = 0
         for mock in (patch.object(pair, "report", return_value=self.local),
                      patch.object(pair, "run", side_effect=self.fake_run),
-                     patch.object(pair.select, "select", return_value=([1], [], [])),
+                     patch.object(pair.select, "select", side_effect=lambda r, *args: ([r[0]], [], [])),
                      patch("builtins.print")):
             mock.start()
             self.addCleanup(mock.stop)
@@ -92,8 +126,11 @@ class Combined(unittest.TestCase):
         return pair.check(Path("engine"), "first", "/home/user/Strata", allow_busy)
 
     def serve(self, unit="strata.service", server=None):
-        with patch.object(subprocess, "Popen", side_effect=[self.guard, server or self.server]):
-            return pair.serve(["serve"], "first", "/home/user/Strata", Path("engine"), 8080, unit)
+        self.lifeline = MagicMock()
+        self.lifeline.popen.side_effect = [server or self.server]
+        with patch.object(subprocess, "Popen", return_value=self.guard), patch.object(pair.select, "poll") as poll:
+            poll.return_value.poll.return_value = []
+            return pair.serve(["serve"], "first", "/home/user/Strata", Path("engine"), 8080, unit, self.lifeline, 0)
 
     def hold(self):
         pair.hold("strata.service", Path("engine"))
@@ -150,6 +187,23 @@ class Combined(unittest.TestCase):
             pair.wait_cards("a,b")
         pause.assert_called_once_with(1)
 
+    def test_loading(self):
+        with patch.object(pair, "run", return_value="/opt/strata-dsv41\n/usr/bin/desktop") as query:
+            self.assertTrue(pair.owns_cards("a,b"))
+            self.assertIn("--id=a,b", query.call_args.args)
+        with patch.object(pair, "run", return_value="/usr/bin/desktop\n/home/strata-dsv41/profiler"):
+            self.assertFalse(pair.owns_cards("a,b"))
+
+    def test_missing_gpu_query(self):
+        def unavailable(node, *args, **kwargs):
+            if not node and args[0] == "nvidia-smi":
+                raise FileNotFoundError("nvidia-smi")
+            return self.fake_run(node, *args, **kwargs)
+
+        with patch.object(pair, "run", side_effect=unavailable), self.assertRaises(FileNotFoundError):
+            self.serve()
+        self.assertEqual(self.changes(), [])
+
     def test_closed_stderr(self):
         with patch("builtins.print", side_effect=BrokenPipeError()):
             with pair.paused("strata.service", Path("engine"), 8080):
@@ -157,7 +211,7 @@ class Combined(unittest.TestCase):
         self.assertEqual(self.changes(), [("", "stop"), ("", "start")])
 
     def test_expired(self):
-        with patch.object(pair.select, "select", return_value=([], [], [])):
+        with patch.object(pair, "wait_cards"), patch.object(pair.time, "monotonic", side_effect=[0, 91]):
             self.hold()
         self.assertEqual(self.changes(), [("", "stop"), ("", "start")])
 
@@ -185,6 +239,8 @@ class Combined(unittest.TestCase):
         self.server.wait.side_effect = interrupt
         self.server.poll.return_value = None
         self.assertEqual(self.serve(), 0)
+        self.assertEqual(self.lifeline.popen.call_args.kwargs["env"]["DS4_STAGE_LEASE"], "a" * 32)
+        self.lifeline.release.assert_called_once_with(self.server)
         self.server.terminate.assert_called_once_with()
         self.guard.stdin.close.assert_called_once()
         self.assertIs(signal.getsignal(signal.SIGTERM), before)

@@ -130,7 +130,7 @@ def configuration(combined: bool = False) -> tuple[Path, dict]:
     return terminal, cfg
 
 
-def prepare(host: str = "", root: str = "", chunk: int = 0) -> tuple[Path, Path, int]:
+def prepare(host: str = "", root: str = "", chunk: int = 0, *, check_only: bool = False) -> tuple[Path, Path, int]:
     terminal, cfg = configuration(combined=bool(host))
     split = "CUDA 0,1 (20 + 20)"
     if host:
@@ -140,7 +140,8 @@ def prepare(host: str = "", root: str = "", chunk: int = 0) -> tuple[Path, Path,
         cfg["log"] = str(STATE / "combined.log")
         split = f"{host} (10 + 10), local (10 + 10)"
     path = STATE / ("strata-combined.json" if host else "strata-deepseek41.json")
-    write_if_changed(path, (json.dumps(cfg, indent=2) + "\n").encode())
+    if not check_only:
+        write_if_changed(path, (json.dumps(cfg, indent=2) + "\n").encode())
     print(f"[strata] {cfg['shape_title']}, {split}, vision on GPU, DSpark drafting on",
           flush=True)
     args = cfg["user_args"]
@@ -154,6 +155,10 @@ def first_stage(options: argparse.Namespace) -> None:
     if options.hold_service:
         strata_pair.hold(options.hold_service, ENGINE)
         return
+    if options.lease:
+        # Keep the socket here until exec transfers it to the worker.
+        lease = strata_pair.attach(options.lease)
+        os.environ["DS4_STAGE_LEASE_FD"] = str(lease.fileno())
     # stdout belongs to the engine protocol until the SSH connection closes.
     with contextlib.redirect_stdout(sys.stderr):
         terminal, cfg = configuration(combined=True)
@@ -185,11 +190,13 @@ def main() -> None:
     start.add_argument("--check", action="store_true", help="Check both installations and cards without loading a model")
     start.add_argument("--pause-service", metavar="UNIT",
                        help="Pause the idle Strata system service on both hosts and restore it on exit")
+    combined.add_argument("--parent-pipe", action="store_true", help=argparse.SUPPRESS)
     stage = commands.add_parser("stage", help="First stage, started over SSH by combined")
     action = stage.add_mutually_exclusive_group(required=True)
     action.add_argument("--stage-chunk", type=int)
     action.add_argument("--check", action="store_true", help="Validate the first stage without loading the engine")
     action.add_argument("--hold-service", metavar="UNIT", help=argparse.SUPPRESS)
+    stage.add_argument("--lease", help=argparse.SUPPRESS)
     stage.add_argument("--stage-slots", type=int)
     stage.add_argument("--fixed", action="store_true")
     options = parser.parse_args()
@@ -198,9 +205,11 @@ def main() -> None:
         return
     if options.command == "combined":
         from tools import strata_pair
+        if options.pause_service and not options.parent_pipe:
+            raise SystemExit(strata_pair.supervise([sys.executable, "-B", __file__, *sys.argv[1:], "--parent-pipe"]))
         chunk = strata_pair.check(ENGINE, options.first_stage, options.first_root,
                                   allow_busy=options.check or bool(options.pause_service))
-        terminal, cfg, port = prepare(options.first_stage, options.first_root, chunk)
+        terminal, cfg, port = prepare(options.first_stage, options.first_root, chunk, check_only=options.check)
         if options.check:
             print("[strata] Both installations checked. No model loaded or service changed.")
             return
@@ -213,8 +222,9 @@ def main() -> None:
     command = [sys.executable, "-B", "serve/server.py", "--engine", "strata", "--config", str(cfg),
                "--host", "127.0.0.1", "--port", str(port), "--strict-model"]
     if options.command == "combined" and options.pause_service:
+        from serve import lifeline
         raise SystemExit(strata_pair.serve(command, options.first_stage, options.first_root,
-                                          ENGINE, port, options.pause_service))
+                                          ENGINE, port, options.pause_service, lifeline, sys.stdin.fileno()))
     os.execv(sys.executable, command)
 
 

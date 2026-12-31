@@ -2852,28 +2852,41 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "combined mode needs --serve\n");
         return 2;
     }
-    {
-        // Loading cold weights may take minutes. If SSH closes during
-        // that time, release the worker's cards for the standard server.
-        // No command or weight data is read by this check.
-        std::jthread watch;
-        if (std::getenv("DS4_STAGE_WORKER")) {
-            watch = std::jthread([](std::stop_token stop) {
-                pollfd input{STDIN_FILENO, 0, 0};
-                while (!stop.stop_requested()) {
-                    if (poll(&input, 1, 200) > 0 && (input.revents & (POLLHUP | POLLERR | POLLNVAL))) {
-                        std::fprintf(stderr, "ds4: first stage disconnected during load\n");
-                        std::_Exit(3);
-                    }
+    const bool worker = std::getenv("DS4_STAGE_WORKER") != nullptr;
+    std::atomic<bool> loading{true};
+    std::jthread watch;
+    if (worker) {
+        // The SSH input can close during a long load. A separate local
+        // socket closes if the service guard loses the server, even if
+        // SSH itself is still blocked in a read or a write.
+        int lease = -1;
+        if (const char* s = std::getenv("DS4_STAGE_LEASE_FD")) {
+            char* end = nullptr;
+            const long fd = std::strtol(s, &end, 10);
+            if (*end || fd < 3 || fd > INT_MAX) {
+                std::fprintf(stderr, "ds4: invalid service connection\n");
+                return 1;
+            }
+            lease = (int) fd;
+        }
+        watch = std::jthread([lease, &loading](std::stop_token stop) {
+            pollfd fds[] = {{STDIN_FILENO, 0, 0}, {lease, POLLIN, 0}};
+            while (!stop.stop_requested() && (loading || lease >= 0)) {
+                if (!loading) fds[0].fd = -1;   // serve_stage now owns the input
+                if (poll(fds, 2, 200) <= 0) continue;
+                if (fds[1].revents || (loading && fds[0].revents)) {
+                    std::fprintf(stderr, "ds4: lost the first stage's %s\n", fds[1].revents ? "service guard" : "input");
+                    std::_Exit(3);
                 }
-            });
-        }
-        if (!m.load(o, err)) {
-            std::fprintf(stderr, "maya-ds4: %s\n", err.c_str());
-            return 1;
-        }
+            }
+        });
     }
-    if (std::getenv("DS4_STAGE_WORKER")) {
+    if (!m.load(o, err)) {
+        std::fprintf(stderr, "maya-ds4: %s\n", err.c_str());
+        return 1;
+    }
+    loading = false;
+    if (worker) {
         if (m.serve_stage(err)) return 0;
         std::fprintf(stderr, "ds4 first stage: %s\n", err.c_str());
         return 1;

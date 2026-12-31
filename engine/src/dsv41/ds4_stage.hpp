@@ -20,7 +20,7 @@ enum class StageOp : int32_t {
 // Both engines target little-endian Linux x86-64. Values and tensors have their
 // native representation. The zeroed spare fields are part of the wire format.
 struct StageFrame {
-    uint32_t version = 0x44533410;
+    uint32_t version = 0x44533411;
     StageOp op = StageOp::ready;
     int64_t pos = 0;
     int32_t n = 0, arg = 0, count = 0;

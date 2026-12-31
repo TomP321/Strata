@@ -263,7 +263,7 @@ bool roles() {
     StageLink local;
     for (int il = 0; il < 43; ++il)
         if (!local.owns(il) || p.worker.owns(il) != (il < 20) || p.server.owns(il) != (il >= 20)) return false;
-    for (const char* key : {"DS4_STAGE_HOST", "DS4_STAGE_ROOT", "DS4_STAGE_WORKER", "DS4_STAGE_SLOTS"})
+    for (const char* key : {"DS4_STAGE_HOST", "DS4_STAGE_ROOT", "DS4_STAGE_WORKER", "DS4_STAGE_SLOTS", "DS4_STAGE_LEASE"})
         unsetenv(key);
     std::string err;
     if (!local.open(8192, true, err) || local.paired()) return false;
@@ -271,6 +271,9 @@ bool roles() {
     setenv("DS4_STAGE_HOST", "-v", 1);
     if (local.open(8192, true, err)) return false;
     setenv("DS4_STAGE_HOST", "user@machine", 1);
+    setenv("DS4_STAGE_LEASE", "invalid lease", 1);
+    if (local.open(4096, true, err)) return false;
+    unsetenv("DS4_STAGE_LEASE");
     setenv("DS4_STAGE_ROOT", "/tmp/bad\npath", 1);
     if (local.open(8192, true, err)) return false;
     setenv("DS4_STAGE_WORKER", "1", 1);

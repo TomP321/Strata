@@ -8,10 +8,13 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import select
 import shlex
+import shutil
 import signal
 import socket
+import struct
 import subprocess
 import sys
 import time
@@ -67,6 +70,13 @@ def run(host: str, *args: str, timeout: int = 30) -> str:
     return p.stdout.strip()
 
 
+def owns_cards(addresses: str) -> bool:
+    """Strata can own both cards for minutes before its HTTP port opens."""
+    apps = run("", "nvidia-smi", "--id=" + addresses,
+               "--query-compute-apps=process_name", "--format=csv,noheader")
+    return any(Path(path.strip()).name == "strata-dsv41" for path in apps.splitlines())
+
+
 def report(engine: Path) -> dict:
     lines = run("", str(engine), "--stage-info").splitlines()
     if len(lines) != 3 or not re.fullmatch(r"[\w.+-]+/[0-9a-f]{8}", lines[0]):
@@ -83,6 +93,8 @@ def report(engine: Path) -> dict:
     with socket.socket() as sock:
         sock.settimeout(1)
         busy = sock.connect_ex(("127.0.0.1", data[0]["port"])) == 0
+    if not busy and shutil.which("nvidia-smi"):
+        busy = owns_cards(",".join(gpu[0] for gpu in gpus))
     return dict(engine=lines[0], recipe=recipe, boot=boot, busy=busy,
                 cards=[(bus, int(mib), int(sm)) for bus, mib, sm in gpus])
 
@@ -104,7 +116,7 @@ def check(engine: Path, host: str, root: str, allow_busy: bool) -> int:
     chunk = json.loads((RECIPE / "combined-1214.json").read_text())["prefill_chunk"]
     for node, info in ((host, first), ("local", local)):
         if not allow_busy and info["busy"]:
-            raise RuntimeError(f"{node} already has a server on the Strata port. Stop it or use --pause-service UNIT")
+            raise RuntimeError(f"{node} already has a server or a Strata engine. Stop it or use --pause-service UNIT")
         cards = info["cards"]
         if (not isinstance(cards, list) or len(cards) != 2 or
                 any(not isinstance(c, (tuple, list)) or len(c) != 3 or
@@ -125,6 +137,7 @@ def idle(node: str, port: int, unit: str) -> None:
         raise ValueError("Use a systemd service name ending in .service")
     if run(node, "systemctl", "is-active", unit) != "active":
         raise RuntimeError(f"{name} {unit} is not active")
+    run(node, "nvidia-smi", "--query-gpu=pci.bus_id", "--format=csv,noheader")
     url = f"http://127.0.0.1:{port}/"
 
     def get(path: str) -> dict:
@@ -137,16 +150,17 @@ def idle(node: str, port: int, unit: str) -> None:
         raise RuntimeError(f"{name} is busy or did not report its queue")
 
 
-def wait_cards(addresses: str) -> None:
+def wait_cards(addresses: str, restarting: bool = False) -> None:
     """The service wrapper can exit before the engine releases its CUDA contexts."""
     deadline = time.monotonic() + 120
-    while True:
-        apps = run("", "nvidia-smi", "--id=" + addresses,
-                   "--query-compute-apps=process_name", "--format=csv,noheader")
-        if not any(Path(path.strip()).name == "strata-dsv41" for path in apps.splitlines()):
-            return
+    while owns_cards(addresses):
         if time.monotonic() >= deadline:
-            raise RuntimeError("The Strata engine has not released its cards")
+            if not restarting:
+                raise RuntimeError("The Strata engine has not released its cards")
+            with contextlib.suppress(OSError):
+                print("[strata] Waiting for the engine to release its cards before restarting",
+                      file=sys.stderr, flush=True)
+            deadline = time.monotonic() + 120
         time.sleep(1)
 
 
@@ -162,14 +176,12 @@ def paused(unit: str, engine: Path, port: int):
         wait_cards(addresses)
         yield
     finally:
-        try:
-            if stopped:
-                wait_cards(addresses)
-        finally:
-            # A disconnected SSH client can already have closed stderr.
-            with contextlib.suppress(OSError):
-                print(f"[strata] Restarting {unit} on {socket.gethostname()}", file=sys.stderr, flush=True)
-            run("", "sudo", "-n", "systemctl", "start", unit, timeout=180)
+        if stopped:
+            wait_cards(addresses, restarting=True)
+        # A disconnected SSH client can already have closed stderr.
+        with contextlib.suppress(OSError):
+            print(f"[strata] Restarting {unit} on {socket.gethostname()}", file=sys.stderr, flush=True)
+        run("", "sudo", "-n", "systemctl", "start", unit, timeout=180)
 
 
 @contextlib.contextmanager
@@ -188,23 +200,99 @@ def signals():
             signal.signal(sig, handler)
 
 
-def hold(unit: str, engine: Path) -> None:
-    """The SSH input closes on exit. A timeout also covers a silent link failure."""
-    port = json.loads((RECIPE / "deepseek-1214.json").read_text())["port"]
-    with signals() as exiting, paused(unit, engine, port):
-        print("paused", flush=True)
+def supervise(command: list[str]) -> int:
+    """Keep the cleanup process outside the terminal job. Only this CLI holds the pipe open."""
+    with signals() as exiting, subprocess.Popen(command, start_new_session=True, stdin=subprocess.PIPE) as child:
         while not exiting():
-            ready, _, _ = select.select([sys.stdin], [], [], 90)
-            if not ready or os.read(sys.stdin.fileno(), 1) != b".":
-                break
+            try:
+                return child.wait(timeout=0.5)
+            except subprocess.TimeoutExpired:
+                pass
+        child.stdin.close()
+        return child.wait()
 
 
-def serve(command: list[str], host: str, root: str, engine: Path, port: int, unit: str) -> int:
+def address(lease: str) -> str:
+    if not re.fullmatch("[0-9a-f]{32}", lease):
+        raise ValueError("Invalid first-stage service lease")
+    # Linux abstract addresses disappear when the socket closes.
+    return "\0strata." + lease
+
+
+def same_user(sock: socket.socket) -> bool:
+    _, uid, _ = struct.unpack("iII", sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+    return uid == os.geteuid()
+
+
+def attach(lease: str) -> socket.socket:
+    """The worker must be attached to its own guard before allocating any CUDA memory."""
+    sock = socket.socket(socket.AF_UNIX)
+    try:
+        sock.settimeout(10)
+        sock.connect(address(lease))
+        if not same_user(sock) or sock.recv(1) != b"+":
+            raise RuntimeError("Cannot attach to the first-stage service guard")
+        sock.settimeout(None)
+        sock.set_inheritable(True)
+        return sock
+    except BaseException:
+        sock.close()
+        raise
+
+
+def hold(unit: str, engine: Path) -> None:
+    """Close the worker socket before waiting for its cards, including on a silent SSH failure."""
+    port = json.loads((RECIPE / "deepseek-1214.json").read_text())["port"]
+    lease = secrets.token_hex(16)
+    with signals() as exiting, socket.socket(socket.AF_UNIX) as listener:
+        listener.bind(address(lease))
+        listener.listen(1)
+        with paused(unit, engine, port):
+            print("paused", lease, flush=True)
+            watch_worker(listener, exiting)
+
+
+def watch_worker(listener: socket.socket, exiting) -> None:
+    worker = None
+    deadline = time.monotonic() + 90
+    try:
+        while not exiting() and time.monotonic() < deadline:
+            readers = [sys.stdin, listener]
+            if worker:
+                readers.append(worker)
+            ready, _, _ = select.select(readers, [], [], 2)
+            if sys.stdin in ready:
+                if os.read(sys.stdin.fileno(), 1) != b".":
+                    return
+                deadline = time.monotonic() + 90
+            if worker and worker in ready:
+                worker.close()
+                worker = None
+            if listener in ready:
+                conn, _ = listener.accept()
+                if worker or not same_user(conn):
+                    conn.close()
+                else:
+                    worker = conn
+                    worker.sendall(b"+")
+    finally:
+        if worker:
+            worker.close()
+
+
+def serve(command: list[str], host: str, root: str, engine: Path, port: int, unit: str, lifeline, parent: int) -> int:
     check_peer(host, root)
+    poll = select.poll()
+    poll.register(parent, select.POLLIN)
     for node in (host, ""):
         idle(node, port, unit)
+    if poll.poll(0):
+        return 130
     print(f"[strata] Pausing {unit} on both hosts. In-memory sessions will be cleared.", flush=True)
-    with signals() as exiting, paused(unit, engine, port):
+    with signals() as stopped, paused(unit, engine, port):
+        def exiting():
+            return stopped() or bool(poll.poll(0))
+
         if exiting():
             return 130
         args = shlex.join([f"{root}/terminal/strata", "stage", "--hold-service", unit])
@@ -219,11 +307,14 @@ def serve(command: list[str], host: str, root: str, engine: Path, port: int, uni
                         break
                 else:
                     ready = []
-                if not ready or guard.stdout.readline() != b"paused\n":
+                reply = guard.stdout.readline(64) if ready else b""
+                match = re.fullmatch(rb"paused ([0-9a-f]{32})\n", reply)
+                if not match:
                     raise RuntimeError(f"Could not pause {unit} on {host}")
                 if exiting():
                     return 130
-                process = subprocess.Popen(command, start_new_session=True)
+                env = dict(os.environ, DS4_STAGE_LEASE=match[1].decode("ascii"))
+                process = lifeline.popen(command, "server", start_new_session=True, stdin=subprocess.DEVNULL, env=env)
                 while not exiting():
                     if guard.poll() is not None:
                         raise RuntimeError(f"Lost the service connection to {host}")
@@ -240,8 +331,9 @@ def serve(command: list[str], host: str, root: str, engine: Path, port: int, uni
                     try:
                         process.wait(timeout=60)
                     except subprocess.TimeoutExpired:
-                        os.killpg(process.pid, signal.SIGKILL)
+                        process.kill()
                         process.wait()
+                lifeline.release(process)
                 with contextlib.suppress(BrokenPipeError):
                     guard.stdin.close()
                 try:
